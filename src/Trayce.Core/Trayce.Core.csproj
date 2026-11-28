@@ -17,6 +17,6 @@
     <Compile Include="..\TrayceMonitor\Core\*.cs" Link="Shared\Core\%(Filename)%(Extension)" />
     <Compile Include="..\TrayceMonitor\RingIcon.cs" Link="Shared\RingIcon.cs" />
     <InternalsVisibleTo Include="Trayce.Core.Tests" />
-    <InternalsVisibleTo Include="Trayce.Linux" />
+    <InternalsVisibleTo Include="trayce-monitor" />
   </ItemGroup>
 </Project>

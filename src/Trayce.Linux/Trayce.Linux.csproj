@@ -18,6 +18,10 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Trayce.Linux.Tests" />
     <ProjectReference Include="..\Trayce.Core\Trayce.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
   </ItemGroup>
 </Project>

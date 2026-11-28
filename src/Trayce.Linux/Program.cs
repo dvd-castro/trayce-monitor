@@ -7,8 +7,8 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (args.Contains("--print")) return Print(args);
-        Console.Error.WriteLine("trayce-monitor: use --print para uma leitura em JSON (o indicador entra na fatia S3).");
-        return 2;
+        var app = new App(m => Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} {m}"));
+        return app.RunAsync().GetAwaiter().GetResult();
     }
 
     /// <summary>Diagnostico: duas leituras separadas por 1 s e o Snapshot v1 em JSON. Nao abre indicador nem janela.</summary>
