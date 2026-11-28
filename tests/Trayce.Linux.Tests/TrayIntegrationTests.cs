@@ -143,3 +143,26 @@ public sealed class TrayIntegrationTests
         lock (logs) { Assert.IsTrue(logs.Count is >= 2 and <= 4, $"tentativas: {logs.Count}"); StringAssert.Contains(logs[0], "em 1 s"); StringAssert.Contains(logs[1], "em 2 s"); }
     }
 }
+
+[TestClass]
+public sealed class SingleInstanceLeakTests
+{
+    [TestMethod]
+    public async Task Failure_after_taking_the_instance_name_releases_it_and_the_retry_wins_instead_of_saying_already_running()
+    {
+        using var bus = new PrivateBus();
+        if (!bus.Available) { Assert.Inconclusive("sem dbus-daemon no PATH"); return; }
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var logs = new List<string>();
+        using var tray = new TrayService(m => { lock (logs) logs.Add(m); }, bus.Address);
+        int calls = 0;
+        tray.AfterNameAcquired = () => { if (++calls == 1) throw new IOException("falha simulada depois de tomar o nome"); };
+        // antes da correcao: a conexao da 1a tentativa vazava o nome e a 2a tentativa devolvia false ("ja esta rodando")
+        Assert.IsTrue(await tray.ConnectAsync(cts.Token), "a nova tentativa deve tomar o nome, nao concluir que ja ha outra instancia");
+        Assert.AreEqual(2, calls);
+        lock (logs) Assert.IsTrue(logs.Any(l => l.Contains("nova tentativa")));
+        // e o nome continua unico: uma segunda instancia de verdade ainda e barrada
+        using var second = new TrayService(_ => { }, bus.Address);
+        Assert.IsFalse(await second.ConnectAsync(cts.Token));
+    }
+}

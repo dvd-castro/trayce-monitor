@@ -21,6 +21,9 @@ internal sealed class TrayService : IDisposable
 
     public event Action<string>? MenuAction;
 
+    /// <summary>Ponto de teste: chamado logo depois de tomar o nome da instancia unica (pode lancar para simular falha).</summary>
+    internal Action? AfterNameAcquired { get; set; }
+
     /// <summary>true depois que o host SNI aceitou o registro (e enquanto continuar valido).</summary>
     public bool Registered => _registered;
 
@@ -36,11 +39,15 @@ internal sealed class TrayService : IDisposable
         while (true)
         {
             ct.ThrowIfCancellationRequested();
+            DBusConnection? conn = null;
             try
             {
-                var conn = new DBusConnection(_address ?? DBusAddress.Session ?? throw new InvalidOperationException("sem DBUS_SESSION_BUS_ADDRESS"));
+                conn = new DBusConnection(_address ?? DBusAddress.Session ?? throw new InvalidOperationException("sem DBUS_SESSION_BUS_ADDRESS"));
                 await conn.ConnectAsync();
                 if (!await conn.TryRequestNameAsync(AppBusName, RequestNameOptions.None)) { conn.Dispose(); return false; }
+                // Daqui em diante a conexao SEGURA o nome da instancia unica: qualquer falha precisa solta-la, senao a
+                // proxima tentativa veria o nome ocupado por nos mesmos e sairia dizendo "ja esta rodando".
+                AfterNameAcquired?.Invoke();
                 _itemName = $"org.kde.StatusNotifierItem-{Environment.ProcessId}-1";
                 conn.AddMethodHandler(new ItemHandler(_state, "Trayce Monitor"));
                 conn.AddMethodHandler(new MenuHandler(_state, k => MenuAction?.Invoke(k)));
@@ -50,6 +57,7 @@ internal sealed class TrayService : IDisposable
             }
             catch (Exception e) when (e is DBusExceptionBase or IOException or InvalidOperationException or System.Net.Sockets.SocketException)
             {
+                conn?.Dispose(); // solta o nome da instancia unica e qualquer socket aberto
                 _log($"barramento indisponivel ({e.GetType().Name}); nova tentativa em {delay} s");
                 await Task.Delay(TimeSpan.FromSeconds(delay), ct);
                 delay = Math.Min(delay * 2, 30);

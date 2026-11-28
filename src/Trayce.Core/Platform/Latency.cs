@@ -89,6 +89,8 @@ public sealed class LatencyProbe : IDisposable
     public double InternetMs => _internetMs;
     public double GatewayMs => _gatewayMs;
     public bool Running => _thread != null;
+    /// <summary>Tipo da ultima excecao inesperada do laco (so diagnostico).</summary>
+    public string? LastError { get; private set; }
     public string? GatewayAddress => _gw?.ToString();
 
     /// <param name="internetTarget">Alvo "internet"; null = so o gateway (testes locais).</param>
@@ -142,7 +144,8 @@ public sealed class LatencyProbe : IDisposable
         while (!_stop)
         {
             if (_paused) { _wake.WaitOne(); continue; }
-            RunTick();
+            try { RunTick(); }
+            catch (Exception e) when (e is not OutOfMemoryException) { _internetMs = _gatewayMs = float.NaN; LastError = e.GetType().Name; } // laco de fundo nunca derruba o processo
             _wake.WaitOne(IntervalMs);
         }
     }
