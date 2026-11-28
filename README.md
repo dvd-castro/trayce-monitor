@@ -68,7 +68,7 @@ The checksum only shows that the file was not corrupted or swapped after the rel
 
 > **Early build.** Linux support is new and was tested on **one machine only: Ubuntu 26.04, GNOME 50, Wayland**. Other distributions, other desktops (KDE, XFCE, Cinnamon...), X11 sessions, other GNOME versions and non-NVIDIA GPUs were **not tested**. There is no release download for Linux yet: you build the package yourself (below).
 
-On Linux the ring is a tray **indicator** (StatusNotifierItem) with the CPU percentage next to it and a text menu with the live readings, **Open panel** and **Quit**. The panel is a GTK 4 / libadwaita window that opens on demand in its own process, with the same readings plus the settings (discreet mode, start with the system, latency, which metric the ring shows). It reads CPU, memory, disk and network from `/proc`, GPU from NVIDIA's NVML or AMD's sysfs, and does the latency ping to your router without administrator rights. There is no hover card: GNOME's indicator does not offer one.
+On Linux the ring is a tray **indicator** (StatusNotifierItem) with the CPU percentage next to it and a text menu with the live readings, **Open panel** and **Quit**. The panel is a GTK 4 / libadwaita window that opens on demand in its own process, with the same readings plus the settings (discreet mode, start with the system, latency, which metric the ring shows). It reads CPU, memory, disk and network from `/proc`, GPU from NVIDIA's NVML or AMD's sysfs, and can measure latency without administrator rights. **Latency is off by default**; when you turn it on, it pings your router **and `1.1.1.1` (operated by Cloudflare)** every 2 seconds, and whoever receives a ping can see your public IP address. On Linux the `1.1.1.1` target is fixed and cannot be edited yet. There is no hover card: GNOME's indicator does not offer one.
 
 **Requirements**
 
@@ -280,7 +280,7 @@ Trayce Monitor is designed to collect **no personal data and no telemetry**. Eve
 
 There are exactly two ways Trayce Monitor can talk to the network, both visible in the UI and both switchable:
 
-1. **Latency (opt-in, off by default).** When you turn it on, Trayce Monitor sends a small ICMP ping every 2 seconds to the address you choose (default `1.1.1.1`, operated by Cloudflare) and to your router. Whoever receives a ping can see your public IP address. The router address is detected automatically and cannot be edited, so Trayce Monitor is not a LAN scanner.
+1. **Latency (opt-in, off by default).** When you turn it on, Trayce Monitor sends a small ICMP ping every 2 seconds to the address you choose (default `1.1.1.1`, operated by Cloudflare) and to your router. Whoever receives a ping can see your public IP address. The router address is detected automatically and cannot be edited, so Trayce Monitor is not a LAN scanner. On the Linux early build the internet address is also fixed at `1.1.1.1` (not editable).
 2. **Update check (planned).** Once a day, after first run, Trayce Monitor asks the GitHub Releases API whether a newer version exists. GitHub sees your IP address and the app version. It can be turned off and nothing is downloaded without a click.
 
 Trayce Monitor never tells you to disable your firewall or antivirus, not even when ping is blocked.
@@ -335,7 +335,7 @@ Windows does not expose it to normal programs. Reading it needs a kernel-mode se
 <details>
 <summary><b>Does it need administrator rights?</b></summary>
 
-No. The installer is per user, the app runs unelevated, and the latency ping uses the Windows ICMP API, which works without elevation (confirmed in the PoC).
+No. The installer is per user, the app runs unelevated, and the latency ping uses the Windows ICMP API, which works without elevation (confirmed in the PoC). On Linux it uses an unprivileged ICMP ping socket, which needs `net.ipv4.ping_group_range` to include your group (it does by default on Ubuntu 26.04, where it was checked).
 </details>
 
 <details>

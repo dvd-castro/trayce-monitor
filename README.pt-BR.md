@@ -68,7 +68,7 @@ O checksum só mostra que o arquivo não foi corrompido nem trocado depois que a
 
 > **Versão inicial.** O suporte a Linux é novo e foi testado em **uma única máquina: Ubuntu 26.04, GNOME 50, Wayland**. Outras distribuições, outros ambientes (KDE, XFCE, Cinnamon...), sessões X11, outras versões do GNOME e GPUs que não sejam NVIDIA **não foram testados**. Ainda não há download pronto para Linux: você mesmo gera o pacote (abaixo).
 
-No Linux o anel é um **indicador** na barra (StatusNotifierItem), com o percentual de CPU ao lado e um menu de texto com as leituras ao vivo, **Abrir painel** e **Sair**. O painel é uma janela GTK 4 / libadwaita aberta sob demanda, em processo próprio, com as mesmas leituras e os ajustes (modo discreto, iniciar com o sistema, latência, qual métrica o anel mostra). Lê CPU, memória, disco e rede em `/proc`, GPU pela NVML da NVIDIA ou pelo sysfs da AMD, e mede a latência até o roteador sem direitos de administrador. Não há cartão ao passar o mouse: o indicador do GNOME não oferece isso.
+No Linux o anel é um **indicador** na barra (StatusNotifierItem), com o percentual de CPU ao lado e um menu de texto com as leituras ao vivo, **Abrir painel** e **Sair**. O painel é uma janela GTK 4 / libadwaita aberta sob demanda, em processo próprio, com as mesmas leituras e os ajustes (modo discreto, iniciar com o sistema, latência, qual métrica o anel mostra). Lê CPU, memória, disco e rede em `/proc`, GPU pela NVML da NVIDIA ou pelo sysfs da AMD, e pode medir a latência sem direitos de administrador. **A latência vem desligada**; ao ligar, ela faz ping no roteador **e em `1.1.1.1` (operado pela Cloudflare)** a cada 2 segundos, e quem recebe o ping vê o seu endereço IP público. No Linux o alvo `1.1.1.1` é fixo e ainda não pode ser editado. Não há cartão ao passar o mouse: o indicador do GNOME não oferece isso.
 
 **Requisitos**
 
@@ -280,7 +280,7 @@ O Trayce Monitor foi desenhado para **não coletar dados pessoais nem telemetria
 
 Há exatamente duas formas de o Trayce Monitor falar com a rede, ambas visíveis na interface e ambas desligáveis:
 
-1. **Latência (opcional, desligada por padrão).** Quando você a liga, o Trayce Monitor envia um ping ICMP pequeno a cada 2 segundos para o endereço que você escolher (padrão `1.1.1.1`, operado pela Cloudflare) e para o seu roteador. Quem recebe o ping vê o seu endereço IP público. O endereço do roteador é detectado sozinho e não se edita, então o Trayce Monitor não é um scanner de rede local.
+1. **Latência (opcional, desligada por padrão).** Quando você a liga, o Trayce Monitor envia um ping ICMP pequeno a cada 2 segundos para o endereço que você escolher (padrão `1.1.1.1`, operado pela Cloudflare) e para o seu roteador. Quem recebe o ping vê o seu endereço IP público. O endereço do roteador é detectado sozinho e não se edita, então o Trayce Monitor não é um scanner de rede local. Na versão inicial para Linux o endereço da internet também é fixo em `1.1.1.1` (não editável).
 2. **Checagem de atualização (planejada).** Uma vez por dia, depois do primeiro uso, o Trayce Monitor pergunta à API de Releases do GitHub se há versão nova. O GitHub vê o seu IP e a versão do aplicativo. Dá para desligar e nada é baixado sem um clique.
 
 O Trayce Monitor nunca manda você desligar o firewall ou o antivírus, nem quando o ping é bloqueado.
@@ -335,7 +335,7 @@ O Windows não a expõe para programas comuns. Lê-la exige um driver de sensore
 <details>
 <summary><b>Precisa de administrador?</b></summary>
 
-Não. O instalador é por usuário, o aplicativo roda sem elevação e o ping de latência usa a API ICMP do Windows, que funciona sem elevação (confirmado na PoC).
+Não. O instalador é por usuário, o aplicativo roda sem elevação e o ping de latência usa a API ICMP do Windows, que funciona sem elevação (confirmado na PoC). No Linux usa um *ping socket* ICMP sem privilégio, que exige que `net.ipv4.ping_group_range` inclua o seu grupo (inclui por padrão no Ubuntu 26.04, onde foi conferido).
 </details>
 
 <details>
