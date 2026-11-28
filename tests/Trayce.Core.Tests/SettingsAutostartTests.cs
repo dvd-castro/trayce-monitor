@@ -105,3 +105,44 @@ public sealed class SettingsAutostartTests
         finally { Directory.Delete(dir, true); }
     }
 }
+
+[TestClass]
+public sealed class AlertTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+    private static LinuxSettings S(bool on = true) => new() { AlertsEnabled = on, AlertTempC = 90 };
+
+    [TestMethod]
+    public void Fires_once_at_the_limit_and_rearms_only_five_degrees_below()
+    {
+        var a = new AlertTracker(); var s = S();
+        Assert.IsNull(a.Update(89.9, T0, s, false));
+        var m = a.Update(90, T0, s, false);
+        Assert.IsNotNull(m); Assert.AreEqual("GPU quente", m.Title); StringAssert.Contains(m.Body, "90 °C"); StringAssert.Contains(m.Body, "limite 90 °C");
+        Assert.IsNull(a.Update(95, T0, s, false));      // sem repeticao
+        Assert.IsNull(a.Update(87, T0, s, false));      // ainda nao rearmou (precisa <= 85)
+        Assert.IsNull(a.Update(86, T0, s, false));
+        Assert.IsNull(a.Update(85, T0, s, false));      // rearmou aqui
+        Assert.IsNotNull(a.Update(91, T0, s, false));
+    }
+
+    [TestMethod]
+    public void Snooze_silences_for_one_hour_and_disabled_or_missing_never_fires()
+    {
+        var a = new AlertTracker(); var s = S();
+        a.Silence(T0);
+        Assert.IsTrue(a.IsMuted(T0.AddMinutes(59))); Assert.IsFalse(a.IsMuted(T0.AddMinutes(61)));
+        Assert.IsNull(a.Update(95, T0.AddMinutes(10), s, false));   // silenciado
+        a.Update(70, T0.AddMinutes(20), s, false);                  // esfria: rearma
+        Assert.IsNotNull(a.Update(95, T0.AddMinutes(70), s, false)); // depois da hora, avisa de novo
+        Assert.IsNull(new AlertTracker().Update(95, T0, S(false), false));
+        Assert.IsNull(new AlertTracker().Update(double.NaN, T0, s, false));
+    }
+
+    [TestMethod]
+    public void Discreet_alert_has_no_numbers()
+    {
+        var m = new AlertTracker().Update(95, T0, S(), discreet: true)!;
+        Assert.IsFalse((m.Title + m.Body).Any(char.IsDigit));
+    }
+}

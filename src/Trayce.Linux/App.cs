@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Trayce.Core;
+using Trayce.Linux.Alerts;
 using Trayce.Linux.Tray;
 using TrayceMonitor.Core;
 
@@ -24,6 +25,8 @@ internal sealed class App
     private LatencyProbe? _latency;
     private (int Level, Band Band, Mode Mode, bool Light) _drawn = (-99, Band.NoData, Mode.Collecting, false);
     private Process? _panel;
+    private readonly AlertTracker _alerts = new();
+    private Notifier? _notifier;
 
     public App(Action<string> log)
     {
@@ -50,6 +53,8 @@ internal sealed class App
         }
         catch (OperationCanceledException) { return 0; }
         tray.MenuAction += k => OnMenu(k);
+        _notifier = new Notifier(_log, busAddress);
+        _notifier.Action += k => { if (k == "open") OpenPanel(); else if (k == "silence") { _alerts.Silence(DateTimeOffset.UtcNow); _log("alerta silenciado por 1 hora"); } };
 
         using var gpu = GpuProbe.Default();
         ApplyLatency();
@@ -66,7 +71,7 @@ internal sealed class App
             }
         }
         catch (OperationCanceledException) { }
-        _latency?.Dispose();
+        _latency?.Dispose(); _notifier?.Dispose();
         await supervise;
         return 0;
     }
@@ -138,6 +143,7 @@ internal sealed class App
     private void Publish(TrayService tray, SystemSnapshot s, Mode mode)
     {
         var c = _presenter.Build(s, mode, Opts);
+        if (mode == Mode.Live && _alerts.Update(s.GpuTempC, DateTimeOffset.UtcNow, _s, _s.Discreet) is { } alert) _ = _notifier?.SendAsync(alert);
         bool light = _s.BarTheme == "light";
         IReadOnlyList<Pixmap>? pix = null;
         if ((c.RingLevel, c.Band, c.Mode, light) != _drawn)
