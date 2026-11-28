@@ -7,12 +7,13 @@
   </picture>
 </h1>
 
-**A featherweight system monitor that lives in your Windows 11 tray.**
+**A featherweight system monitor that lives in your Windows 11 tray.** An early Linux (GNOME) build is also available, see [Linux](#-linux-early-build).
 One ring in the tray. Hover for the live card. Click for the panel.
 
 [![CI](https://github.com/dvd-castro/trayce-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dvd-castro/trayce-monitor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: Windows 11](https://img.shields.io/badge/platform-Windows%2011-0078D4)
+![Linux: early build](https://img.shields.io/badge/Linux-early%20build-orange)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 ![Status: early build](https://img.shields.io/badge/status-early%20build-orange)
 
@@ -28,6 +29,7 @@ English | [Português (Brasil)](README.pt-BR.md)
 ## Contents
 
 [Download](#-download) ·
+[Linux (early build)](#-linux-early-build) ·
 [What it is](#-what-it-is) ·
 [Previews](#%EF%B8%8F-previews) ·
 [Features](#-features-planned-for-v1) ·
@@ -42,7 +44,7 @@ English | [Português (Brasil)](README.pt-BR.md)
 
 ## 📥 Download
 
-Get the latest version from the **[Releases page](https://github.com/dvd-castro/trayce-monitor/releases/latest)**. Requirements: **Windows 11, 64-bit (x64)**. No administrator rights and no separate .NET install are needed.
+Get the latest version from the **[Releases page](https://github.com/dvd-castro/trayce-monitor/releases/latest)**. Requirements: **Windows 11, 64-bit (x64)**. (Linux has no release download yet: see [Linux](#-linux-early-build).) No administrator rights and no separate .NET install are needed.
 
 | File | What it is |
 |---|---|
@@ -61,6 +63,45 @@ Get-FileHash .\TrayceMonitor-<version>-win-x64-setup.exe -Algorithm SHA256
 ```
 
 The checksum only shows that the file was not corrupted or swapped after the release was built; it is published in the same place as the file, so it is not a substitute for a signature. Signed releases are an [open decision](#%EF%B8%8F-roadmap).
+
+## 🐧 Linux (early build)
+
+> **Early build.** Linux support is new and was tested on **one machine only: Ubuntu 26.04, GNOME 50, Wayland**. Other distributions, other desktops (KDE, XFCE, Cinnamon...), X11 sessions, other GNOME versions and non-NVIDIA GPUs were **not tested**. There is no release download for Linux yet: you build the package yourself (below).
+
+On Linux the ring is a tray **indicator** (StatusNotifierItem) with the CPU percentage next to it and a text menu with the live readings, **Open panel** and **Quit**. The panel is a GTK 4 / libadwaita window that opens on demand in its own process, with the same readings plus the settings (discreet mode, start with the system, latency, which metric the ring shows). It reads CPU, memory, disk and network from `/proc`, GPU from NVIDIA's NVML or AMD's sysfs, and can measure latency without administrator rights. **Latency is off by default**; when you turn it on, it pings your router **and `1.1.1.1` (operated by Cloudflare)** every 2 seconds, and whoever receives a ping can see your public IP address. On Linux the `1.1.1.1` target is fixed and cannot be edited yet. There is no hover card: GNOME's indicator does not offer one.
+
+**Requirements**
+
+| What | Why |
+|---|---|
+| Linux x64 with **GNOME** and the **AppIndicator / KStatusNotifierItem** extension turned on | GNOME has no tray of its own. Ubuntu ships and enables this extension by default; on plain GNOME you must install it. Without it the app keeps running and waits for it. |
+| **GTK 4 and libadwaita** (`libgtk-4-1`, `libadwaita-1-0`) | For the panel window. Both were already present on Ubuntu 26.04. |
+| **.NET 10 SDK** (`dotnet-sdk-10.0`) | Only to build. The package you build is self-contained. NativeAOT additionally needs `gcc` and `zlib1g-dev`; without them the script falls back to a larger self-contained build. |
+
+**Install (per user, no sudo)**
+
+```bash
+git clone https://github.com/dvd-castro/trayce-monitor.git
+cd trayce-monitor
+tools/build-linux.sh --version 0.1.0          # writes out/linux/trayce-monitor-0.1.0-linux-x64.tar.gz
+tar -xzf out/linux/trayce-monitor-0.1.0-linux-x64.tar.gz -C out/linux
+out/linux/trayce-monitor-0.1.0-linux-x64/install-linux.sh
+```
+
+The installer puts the app in `~/.local/share/trayce-monitor`, a launcher in `~/.local/bin`, an entry in the application menu, the icon, and **turns on start with the session** (`~/.config/autostart/trayce-monitor.desktop`). Pass `--no-autostart` to skip that. The same switch is in the indicator menu ("Start with the system") and in the panel. To remove everything run `install-linux.sh --uninstall` (add `--purge` to delete the settings too).
+
+**Run from the source tree instead**
+
+```bash
+dotnet build Trayce.Linux.slnx -c Release
+src/Trayce.Linux/bin/Release/net10.0/trayce-monitor          # the indicator
+src/Trayce.Linux/bin/Release/net10.0/trayce-monitor --panel  # the panel only
+```
+
+Other useful commands: `dotnet test Trayce.Linux.slnx` runs the Linux tests; `trayce-monitor --print` prints one reading as JSON (the Snapshot v1 contract in [`contract/`](contract)) and exits. Settings live in `~/.config/trayce-monitor/settings.json`.
+
+**What was and was not checked.** Checked on that one machine: the indicator registers with GNOME Shell's host and the Shell reads its properties and menu without errors; the readings match `free`, `vmstat` and `nvidia-smi`; the per-user install, autostart file and uninstall in a temporary home. **Not checked:** a screenshot of the indicator or the panel, clicks on the panel's switches, a real login with autostart, the temperature notification on a real desktop, AMD GPUs (only against recorded sysfs samples), screen readers, and memory and CPU against the Windows targets: a NativeAOT build measured about 29 MB private memory and 0.67 % of one core idle, above the Windows figures.
+
 
 ## 💡 What it is
 
@@ -239,7 +280,7 @@ Trayce Monitor is designed to collect **no personal data and no telemetry**. Eve
 
 There are exactly two ways Trayce Monitor can talk to the network, both visible in the UI and both switchable:
 
-1. **Latency (opt-in, off by default).** When you turn it on, Trayce Monitor sends a small ICMP ping every 2 seconds to the address you choose (default `1.1.1.1`, operated by Cloudflare) and to your router. Whoever receives a ping can see your public IP address. The router address is detected automatically and cannot be edited, so Trayce Monitor is not a LAN scanner.
+1. **Latency (opt-in, off by default).** When you turn it on, Trayce Monitor sends a small ICMP ping every 2 seconds to the address you choose (default `1.1.1.1`, operated by Cloudflare) and to your router. Whoever receives a ping can see your public IP address. The router address is detected automatically and cannot be edited, so Trayce Monitor is not a LAN scanner. On the Linux early build the internet address is also fixed at `1.1.1.1` (not editable).
 2. **Update check (planned).** Once a day, after first run, Trayce Monitor asks the GitHub Releases API whether a newer version exists. GitHub sees your IP address and the app version. It can be turned off and nothing is downloaded without a click.
 
 Trayce Monitor never tells you to disable your firewall or antivirus, not even when ping is blocked.
@@ -259,7 +300,7 @@ Trayce Monitor never tells you to disable your firewall or antivirus, not even w
 
 ## 🛠️ Build from source
 
-You need Windows 11 and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Nothing else.
+On Windows you need Windows 11 and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Nothing else. For Linux, see [Linux](#-linux-early-build).
 
 ```powershell
 git clone https://github.com/dvd-castro/trayce-monitor.git
@@ -294,7 +335,7 @@ Windows does not expose it to normal programs. Reading it needs a kernel-mode se
 <details>
 <summary><b>Does it need administrator rights?</b></summary>
 
-No. The installer is per user, the app runs unelevated, and the latency ping uses the Windows ICMP API, which works without elevation (confirmed in the PoC).
+No. The installer is per user, the app runs unelevated, and the latency ping uses the Windows ICMP API, which works without elevation (confirmed in the PoC). On Linux it uses an unprivileged ICMP ping socket, which needs `net.ipv4.ping_group_range` to include your group (it does by default on Ubuntu 26.04, where it was checked).
 </details>
 
 <details>
@@ -307,6 +348,12 @@ At 16 pixels a number is unreadable pixel text. A ring with a sweeping arc reads
 <summary><b>Why is latency off by default?</b></summary>
 
 It is the only feature that sends packets off your PC, and whoever receives them sees your IP address. It is one switch away, and the app says what it sends and to whom.
+</details>
+
+<details>
+<summary><b>Does it run on Linux?</b></summary>
+
+As an **early build**, yes, on GNOME with the AppIndicator extension: it was tested on one machine only (Ubuntu 26.04, GNOME 50, Wayland). Other distributions and desktops were not tested. See [Linux](#-linux-early-build). macOS is not supported.
 </details>
 
 <details>

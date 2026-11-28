@@ -7,12 +7,13 @@
   </picture>
 </h1>
 
-**Um monitor de sistema levíssimo que mora na bandeja do Windows 11.**
+**Um monitor de sistema levíssimo que mora na bandeja do Windows 11.** Há também uma versão inicial para Linux (GNOME), veja [Linux](#-linux-versão-inicial).
 Um anel na bandeja. Passe o mouse para ver o cartão ao vivo. Clique para abrir o painel.
 
 [![CI](https://github.com/dvd-castro/trayce-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dvd-castro/trayce-monitor/actions/workflows/ci.yml)
 [![Licença: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Plataforma: Windows 11](https://img.shields.io/badge/platform-Windows%2011-0078D4)
+![Linux: versão inicial](https://img.shields.io/badge/Linux-vers%C3%A3o%20inicial-orange)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 ![Status: build inicial](https://img.shields.io/badge/status-build%20inicial-orange)
 
@@ -28,6 +29,7 @@ Um anel na bandeja. Passe o mouse para ver o cartão ao vivo. Clique para abrir 
 ## Conteúdo
 
 [Download](#-download) ·
+[Linux (versão inicial)](#-linux-versão-inicial) ·
 [O que é](#-o-que-é) ·
 [Prévias](#%EF%B8%8F-prévias) ·
 [Recursos](#-recursos-planejados-para-a-v1) ·
@@ -42,7 +44,7 @@ Um anel na bandeja. Passe o mouse para ver o cartão ao vivo. Clique para abrir 
 
 ## 📥 Download
 
-Baixe a versão mais recente na **[página de Releases](https://github.com/dvd-castro/trayce-monitor/releases/latest)**. Requisitos: **Windows 11, 64 bits (x64)**. Não precisa de direitos de administrador nem de instalar o .NET separadamente.
+Baixe a versão mais recente na **[página de Releases](https://github.com/dvd-castro/trayce-monitor/releases/latest)**. Requisitos: **Windows 11, 64 bits (x64)**. (Para Linux ainda não há download pronto: veja [Linux](#-linux-versão-inicial).) Não precisa de direitos de administrador nem de instalar o .NET separadamente.
 
 | Arquivo | O que é |
 |---|---|
@@ -61,6 +63,45 @@ Get-FileHash .\TrayceMonitor-<versão>-win-x64-setup.exe -Algorithm SHA256
 ```
 
 O checksum só mostra que o arquivo não foi corrompido nem trocado depois que a release foi gerada; ele é publicado no mesmo lugar do arquivo, então não substitui uma assinatura. Releases assinadas são uma [decisão em aberto](#%EF%B8%8F-roteiro).
+
+## 🐧 Linux (versão inicial)
+
+> **Versão inicial.** O suporte a Linux é novo e foi testado em **uma única máquina: Ubuntu 26.04, GNOME 50, Wayland**. Outras distribuições, outros ambientes (KDE, XFCE, Cinnamon...), sessões X11, outras versões do GNOME e GPUs que não sejam NVIDIA **não foram testados**. Ainda não há download pronto para Linux: você mesmo gera o pacote (abaixo).
+
+No Linux o anel é um **indicador** na barra (StatusNotifierItem), com o percentual de CPU ao lado e um menu de texto com as leituras ao vivo, **Abrir painel** e **Sair**. O painel é uma janela GTK 4 / libadwaita aberta sob demanda, em processo próprio, com as mesmas leituras e os ajustes (modo discreto, iniciar com o sistema, latência, qual métrica o anel mostra). Lê CPU, memória, disco e rede em `/proc`, GPU pela NVML da NVIDIA ou pelo sysfs da AMD, e pode medir a latência sem direitos de administrador. **A latência vem desligada**; ao ligar, ela faz ping no roteador **e em `1.1.1.1` (operado pela Cloudflare)** a cada 2 segundos, e quem recebe o ping vê o seu endereço IP público. No Linux o alvo `1.1.1.1` é fixo e ainda não pode ser editado. Não há cartão ao passar o mouse: o indicador do GNOME não oferece isso.
+
+**Requisitos**
+
+| O quê | Por quê |
+|---|---|
+| Linux x64 com **GNOME** e a extensão **AppIndicator / KStatusNotifierItem** ligada | O GNOME não tem bandeja própria. O Ubuntu traz e liga essa extensão por padrão; no GNOME puro é preciso instalá-la. Sem ela o app continua rodando e espera por ela. |
+| **GTK 4 e libadwaita** (`libgtk-4-1`, `libadwaita-1-0`) | Para a janela do painel. Os dois já estavam no Ubuntu 26.04. |
+| **SDK do .NET 10** (`dotnet-sdk-10.0`) | Só para compilar. O pacote gerado é auto-contido. O NativeAOT pede também `gcc` e `zlib1g-dev`; sem eles o script usa uma versão auto-contida maior. |
+
+**Instalar (por usuário, sem sudo)**
+
+```bash
+git clone https://github.com/dvd-castro/trayce-monitor.git
+cd trayce-monitor
+tools/build-linux.sh --version 0.1.0          # gera out/linux/trayce-monitor-0.1.0-linux-x64.tar.gz
+tar -xzf out/linux/trayce-monitor-0.1.0-linux-x64.tar.gz -C out/linux
+out/linux/trayce-monitor-0.1.0-linux-x64/install-linux.sh
+```
+
+O instalador coloca o app em `~/.local/share/trayce-monitor`, um atalho em `~/.local/bin`, uma entrada no menu de aplicativos, o ícone e **liga o início com a sessão** (`~/.config/autostart/trayce-monitor.desktop`). Use `--no-autostart` para não ligar. A mesma chave está no menu do indicador ("Iniciar com o sistema") e no painel. Para remover tudo, `install-linux.sh --uninstall` (com `--purge` apaga também a configuração).
+
+**Rodar direto da pasta do código**
+
+```bash
+dotnet build Trayce.Linux.slnx -c Release
+src/Trayce.Linux/bin/Release/net10.0/trayce-monitor          # o indicador
+src/Trayce.Linux/bin/Release/net10.0/trayce-monitor --panel  # só o painel
+```
+
+Outros comandos úteis: `dotnet test Trayce.Linux.slnx` roda os testes do Linux; `trayce-monitor --print` imprime uma leitura em JSON (o contrato Snapshot v1 em [`contract/`](contract)) e sai. A configuração fica em `~/.config/trayce-monitor/settings.json`.
+
+**O que foi e o que não foi conferido.** Conferido nessa máquina: o indicador se registra no host do GNOME Shell e o Shell lê as propriedades e o menu sem erro; as leituras batem com `free`, `vmstat` e `nvidia-smi`; a instalação por usuário, o arquivo de autostart e a desinstalação numa pasta pessoal temporária. **Não conferido:** captura de tela do indicador ou do painel, os cliques nas chaves do painel, um login real com o autostart, a notificação de temperatura numa área de trabalho real, GPUs AMD (só contra amostras gravadas do sysfs), leitores de tela, e memória e CPU contra as metas do Windows: um build NativeAOT mediu cerca de 29 MB de memória privada e 0,67 % de um núcleo em repouso, acima dos números do Windows.
+
 
 ## 💡 O que é
 
@@ -239,7 +280,7 @@ O Trayce Monitor foi desenhado para **não coletar dados pessoais nem telemetria
 
 Há exatamente duas formas de o Trayce Monitor falar com a rede, ambas visíveis na interface e ambas desligáveis:
 
-1. **Latência (opcional, desligada por padrão).** Quando você a liga, o Trayce Monitor envia um ping ICMP pequeno a cada 2 segundos para o endereço que você escolher (padrão `1.1.1.1`, operado pela Cloudflare) e para o seu roteador. Quem recebe o ping vê o seu endereço IP público. O endereço do roteador é detectado sozinho e não se edita, então o Trayce Monitor não é um scanner de rede local.
+1. **Latência (opcional, desligada por padrão).** Quando você a liga, o Trayce Monitor envia um ping ICMP pequeno a cada 2 segundos para o endereço que você escolher (padrão `1.1.1.1`, operado pela Cloudflare) e para o seu roteador. Quem recebe o ping vê o seu endereço IP público. O endereço do roteador é detectado sozinho e não se edita, então o Trayce Monitor não é um scanner de rede local. Na versão inicial para Linux o endereço da internet também é fixo em `1.1.1.1` (não editável).
 2. **Checagem de atualização (planejada).** Uma vez por dia, depois do primeiro uso, o Trayce Monitor pergunta à API de Releases do GitHub se há versão nova. O GitHub vê o seu IP e a versão do aplicativo. Dá para desligar e nada é baixado sem um clique.
 
 O Trayce Monitor nunca manda você desligar o firewall ou o antivírus, nem quando o ping é bloqueado.
@@ -259,7 +300,7 @@ O Trayce Monitor nunca manda você desligar o firewall ou o antivírus, nem quan
 
 ## 🛠️ Compilar a partir do código
 
-Você precisa do Windows 11 e do [SDK do .NET 10](https://dotnet.microsoft.com/download/dotnet/10.0). Mais nada.
+No Windows você precisa do Windows 11 e do [SDK do .NET 10](https://dotnet.microsoft.com/download/dotnet/10.0). Mais nada. Para Linux, veja [Linux](#-linux-versão-inicial).
 
 ```powershell
 git clone https://github.com/dvd-castro/trayce-monitor.git
@@ -294,7 +335,7 @@ O Windows não a expõe para programas comuns. Lê-la exige um driver de sensore
 <details>
 <summary><b>Precisa de administrador?</b></summary>
 
-Não. O instalador é por usuário, o aplicativo roda sem elevação e o ping de latência usa a API ICMP do Windows, que funciona sem elevação (confirmado na PoC).
+Não. O instalador é por usuário, o aplicativo roda sem elevação e o ping de latência usa a API ICMP do Windows, que funciona sem elevação (confirmado na PoC). No Linux usa um *ping socket* ICMP sem privilégio, que exige que `net.ipv4.ping_group_range` inclua o seu grupo (inclui por padrão no Ubuntu 26.04, onde foi conferido).
 </details>
 
 <details>
@@ -307,6 +348,12 @@ Em 16 pixels um número vira texto de pixel ilegível. Um anel com um arco que g
 <summary><b>Por que a latência vem desligada?</b></summary>
 
 É o único recurso que envia pacotes para fora do seu PC, e quem os recebe vê o seu endereço IP. Está a uma chave de distância, e o aplicativo diz o que envia e para quem.
+</details>
+
+<details>
+<summary><b>Roda no Linux?</b></summary>
+
+Como **versão inicial**, sim, no GNOME com a extensão AppIndicator: foi testado em uma única máquina (Ubuntu 26.04, GNOME 50, Wayland). Outras distribuições e ambientes não foram testados. Veja [Linux](#-linux-versão-inicial). macOS não é suportado.
 </details>
 
 <details>

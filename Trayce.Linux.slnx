@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Trayce.Core/Trayce.Core.csproj" />
+    <Project Path="src/Trayce.Linux/Trayce.Linux.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Trayce.Core.Tests/Trayce.Core.Tests.csproj" />
+    <Project Path="tests/Trayce.Linux.Tests/Trayce.Linux.Tests.csproj" />
+  </Folder>
+</Solution>

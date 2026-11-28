@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "ts": "2026-11-28T14:32:05Z",
+  "seq": 1042,
+  "intervalMs": 1000,
+  "state": "ok",
+  "cpu": 34.2,
+  "memPercent": 61,
+  "memUsedGb": 14.6,
+  "memTotalGb": 23.9,
+  "gpu": null,
+  "gpuTempC": null,
+  "diskReadBps": 1048576,
+  "diskWriteBps": 0,
+  "netRxBps": 20480,
+  "netTxBps": 4096,
+  "latency": { "enabled": false, "internetMs": null, "gatewayMs": null },
+  "history": { "stepSec": 1, "cpu": [30.5, 34.2, null], "mem": [], "gpu": [], "disk": [], "net": [], "latency": [] }
+}
