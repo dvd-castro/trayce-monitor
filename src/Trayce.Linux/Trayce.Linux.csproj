@@ -22,6 +22,8 @@
     <ProjectReference Include="..\Trayce.Core\Trayce.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="GirCore.Adw-1" Version="0.8.1" />
+    <PackageReference Include="GirCore.Gtk-4.0" Version="0.8.1" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
   </ItemGroup>
 </Project>

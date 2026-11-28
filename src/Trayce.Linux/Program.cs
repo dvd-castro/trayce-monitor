@@ -7,6 +7,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (args.Contains("--print")) return Print(args);
+        if (args.Contains("--panel")) return new Panel.PanelApp().Run();
         var app = new App(m => Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} {m}"));
         return app.RunAsync().GetAwaiter().GetResult();
     }

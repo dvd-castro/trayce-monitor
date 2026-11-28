@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Trayce.Core;
 using Trayce.Linux.Tray;
@@ -5,20 +6,37 @@ using TrayceMonitor.Core;
 
 namespace Trayce.Linux;
 
-/// <summary>Amostrador a 1 s, indicador na bandeja e o menu. A janela do painel entra na fatia S4.</summary>
+/// <summary>
+/// Indicador na bandeja: amostrador, anel, menu, configuracao em JSON e autostart. Processo leve (sem GTK):
+/// o painel abre em outro processo (--panel) e conversa com este so pelo settings.json.
+/// </summary>
 internal sealed class App
 {
     private static readonly int[] IconSizes = [16, 24, 32, 48];
     private readonly Action<string> _log;
     private readonly TrayPresenter _presenter = new();
     private readonly CancellationTokenSource _cts = new();
+    private readonly string _settingsPath = XdgPaths.SettingsFile();
+    private readonly Autostart _autostart;
+    private LinuxSettings _s;
+    private DateTime _stamp;
     private volatile bool _paused;
-    private PresenterOptions _opts = new();
-    private (int Level, Band Band, Mode Mode, bool Dark) _drawn = (-99, Band.NoData, Mode.Collecting, true);
+    private LatencyProbe? _latency;
+    private (int Level, Band Band, Mode Mode, bool Light) _drawn = (-99, Band.NoData, Mode.Collecting, false);
+    private Process? _panel;
 
-    public App(Action<string> log) => _log = log;
+    public App(Action<string> log)
+    {
+        _log = log;
+        _autostart = new Autostart(XdgPaths.AutostartDir(), Autostart.ExecLineFor(Environment.ProcessPath, Environment.GetCommandLineArgs().FirstOrDefault()));
+        _s = LinuxSettings.Load(_settingsPath);
+        _s.StartWithSystem = _autostart.IsEnabled();   // na partida o arquivo .desktop e a verdade
+        _stamp = Stamp();
+    }
 
     public void Quit() => _cts.Cancel();
+
+    private PresenterOptions Opts => new(_s.RingMetric, _s.Discreet, _s.StartWithSystem);
 
     public async Task<int> RunAsync(string? busAddress = null)
     {
@@ -31,21 +49,58 @@ internal sealed class App
             if (!await tray.ConnectAsync(ct)) { _log("o Trayce Monitor ja esta rodando; saindo"); return 0; }
         }
         catch (OperationCanceledException) { return 0; }
-        tray.MenuAction += OnMenu;
+        tray.MenuAction += k => OnMenu(k);
 
         using var gpu = GpuProbe.Default();
-        var sampler = new LinuxSampler(gpu: gpu);
+        ApplyLatency();
+        var sampler = new LinuxSampler(gpu: gpu, latency: _latency);
         var supervise = tray.SuperviseAsync(ct);
         Publish(tray, sampler.Sample(), Mode.Collecting);
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(Settings.DefaultIntervalMs));
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(_s.IntervalMs));
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (ReloadIfChanged()) { timer.Period = TimeSpan.FromMilliseconds(_s.IntervalMs); ApplyLatency(); }
                 Publish(tray, sampler.Sample(), _paused ? Mode.Paused : Mode.Live);
+            }
         }
         catch (OperationCanceledException) { }
+        _latency?.Dispose();
         await supervise;
         return 0;
+    }
+
+    private DateTime Stamp() => File.Exists(_settingsPath) ? File.GetLastWriteTimeUtc(_settingsPath) : DateTime.MinValue;
+
+    /// <summary>O painel grava o settings.json; aqui a mudanca e aplicada (e o autostart acompanha o pedido).</summary>
+    private bool ReloadIfChanged()
+    {
+        var st = Stamp();
+        if (st == _stamp) return false;
+        _stamp = st;
+        var n = LinuxSettings.Load(_settingsPath);
+        if (n.StartWithSystem != _autostart.IsEnabled()) { try { _autostart.Set(n.StartWithSystem); } catch (IOException e) { _log($"autostart: {e.Message}"); } }
+        _s = n;
+        _log("configuracao recarregada");
+        return true;
+    }
+
+    private void ApplyLatency()
+    {
+        if (_s.LatencyEnabled && _latency is null)
+        {
+            _latency = new LatencyProbe(new IcmpEcho());
+            _latency.Paused = _paused;
+            _latency.Start();
+        }
+        else if (!_s.LatencyEnabled && _latency is not null) { _latency.Dispose(); _latency = null; }
+    }
+
+    private void Save()
+    {
+        try { _s.Save(_settingsPath); _stamp = Stamp(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log($"nao foi possivel gravar a configuracao: {e.Message}"); }
     }
 
     private void OnMenu(string key)
@@ -53,22 +108,42 @@ internal sealed class App
         switch (key)
         {
             case "quit": Quit(); break;
-            case "pause": _paused = !_paused; break;
-            case "discreet": _opts = _opts with { Discreet = !_opts.Discreet }; break;
-            case "open": _log("Abrir painel: o painel entra na fatia S4"); break;
+            case "pause": _paused = !_paused; if (_latency is not null) _latency.Paused = _paused; break;
+            case "discreet": _s.Discreet = !_s.Discreet; Save(); break;
+            case "autostart":
+                try { _autostart.Set(!_autostart.IsEnabled()); } catch (IOException e) { _log($"autostart: {e.Message}"); }
+                _s.StartWithSystem = _autostart.IsEnabled(); Save();
+                break;
+            case "open": OpenPanel(); break;
             default: _log($"acao desconhecida: {key}"); break;
         }
     }
 
+    /// <summary>Abre o painel em outro processo. Se ele ja estiver aberto, o GApplication dele so traz a janela para a frente.</summary>
+    private void OpenPanel()
+    {
+        try
+        {
+            string? exe = Environment.ProcessPath;
+            if (exe is null) return;
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+            if (Path.GetFileName(exe) == "dotnet") psi.ArgumentList.Add(Environment.GetCommandLineArgs()[0]);
+            psi.ArgumentList.Add("--panel");
+            _panel?.Dispose();
+            _panel = Process.Start(psi);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { _log($"nao foi possivel abrir o painel: {e.Message}"); }
+    }
+
     private void Publish(TrayService tray, SystemSnapshot s, Mode mode)
     {
-        var c = _presenter.Build(s, mode, _opts);
-        bool dark = true;
+        var c = _presenter.Build(s, mode, Opts);
+        bool light = _s.BarTheme == "light";
         IReadOnlyList<Pixmap>? pix = null;
-        if ((c.RingLevel, c.Band, c.Mode, dark) != _drawn)
+        if ((c.RingLevel, c.Band, c.Mode, light) != _drawn)
         {
-            _drawn = (c.RingLevel, c.Band, c.Mode, dark);
-            var pal = dark ? RingPalette.DarkBar : RingPalette.LightBar;
+            _drawn = (c.RingLevel, c.Band, c.Mode, light);
+            var pal = light ? RingPalette.LightBar : RingPalette.DarkBar;
             pix = IconSizes.Select(z => Pixmap.FromRing(z, c.RingLevel, c.Band, pal)).ToArray();
         }
         tray.Update(c, pix);
