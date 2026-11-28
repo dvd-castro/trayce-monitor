@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Trayce.Core: nucleo portatil (Linux) do Trayce Monitor. Os arquivos de src/TrayceMonitor/Core e o rasterizador
+       do anel (RingIcon.cs) entram POR LINK, sem copia: a fonte unica continua sendo o codigo do Windows.
+       O que e so do Linux (contrato JSON, coletores /proc, GPU, latencia) fica em src/Trayce.Core/. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Trayce.Core</RootNamespace>
+    <AssemblyName>Trayce.Core</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsAotCompatible>true</IsAotCompatible>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\TrayceMonitor\Core\*.cs" Link="Shared\Core\%(Filename)%(Extension)" />
+    <Compile Include="..\TrayceMonitor\RingIcon.cs" Link="Shared\RingIcon.cs" />
+    <InternalsVisibleTo Include="Trayce.Core.Tests" />
+    <InternalsVisibleTo Include="Trayce.Linux" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,114 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Trayce.Core;
+
+/// <summary>Estado do monitor no contrato (minusculo no JSON).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SnapshotState>))]
+public enum SnapshotState
+{
+    [JsonStringEnumMemberName("ok")] Ok,
+    [JsonStringEnumMemberName("collecting")] Collecting,
+    [JsonStringEnumMemberName("paused")] Paused,
+    [JsonStringEnumMemberName("offline")] Offline,
+    [JsonStringEnumMemberName("error")] Error,
+}
+
+/// <summary>
+/// Uma leitura do sistema (Linux). NaN = sem leitura (vira null no JSON). Mesmo desenho do Snapshot do Windows,
+/// mais a latencia, que no Windows fica no Pinger.
+/// </summary>
+public readonly record struct SystemSnapshot(
+    double Cpu, double MemPercent, double MemUsedGb, double MemTotalGb, double Gpu, double GpuTempC,
+    double DiskReadBps, double DiskWriteBps, double NetRxBps, double NetTxBps,
+    bool LatencyEnabled, double InternetMs, double GatewayMs)
+{
+    public static SystemSnapshot Empty => new(double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN,
+        double.NaN, double.NaN, double.NaN, double.NaN, false, double.NaN, double.NaN);
+}
+
+/// <summary>Contrato JSON do Snapshot v1 (Portao tecnico do Artur, 4.2). Sem nomes de interface, IP ou volume.</summary>
+public sealed class SnapshotV1
+{
+    public const int SchemaVersion = 1;
+    public int Schema { get; set; } = SchemaVersion;
+    public string Ts { get; set; } = "";
+    public long Seq { get; set; }
+    public int IntervalMs { get; set; } = 1000;
+    public SnapshotState State { get; set; } = SnapshotState.Collecting;
+    public double? Cpu { get; set; }
+    public double? MemPercent { get; set; }
+    public double? MemUsedGb { get; set; }
+    public double? MemTotalGb { get; set; }
+    public double? Gpu { get; set; }
+    public double? GpuTempC { get; set; }
+    public double? DiskReadBps { get; set; }
+    public double? DiskWriteBps { get; set; }
+    public double? NetRxBps { get; set; }
+    public double? NetTxBps { get; set; }
+    public LatencyV1 Latency { get; set; } = new();
+    public HistoryV1 History { get; set; } = new();
+
+    public static double? N(double v) => double.IsNaN(v) || double.IsInfinity(v) ? null : v;
+    public static double D(double? v) => v ?? double.NaN;
+
+    public static SnapshotV1 From(SystemSnapshot s, SnapshotState state, long seq, DateTimeOffset ts, int intervalMs, HistoryV1? history = null) => new()
+    {
+        Ts = ts.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
+        Seq = seq, IntervalMs = intervalMs, State = state,
+        Cpu = N(s.Cpu), MemPercent = N(s.MemPercent), MemUsedGb = N(s.MemUsedGb), MemTotalGb = N(s.MemTotalGb),
+        Gpu = N(s.Gpu), GpuTempC = N(s.GpuTempC), DiskReadBps = N(s.DiskReadBps), DiskWriteBps = N(s.DiskWriteBps),
+        NetRxBps = N(s.NetRxBps), NetTxBps = N(s.NetTxBps),
+        Latency = new LatencyV1 { Enabled = s.LatencyEnabled, InternetMs = N(s.InternetMs), GatewayMs = N(s.GatewayMs) },
+        History = history ?? new HistoryV1(),
+    };
+
+    public SystemSnapshot ToSystem() => new(D(Cpu), D(MemPercent), D(MemUsedGb), D(MemTotalGb), D(Gpu), D(GpuTempC),
+        D(DiskReadBps), D(DiskWriteBps), D(NetRxBps), D(NetTxBps), Latency.Enabled, D(Latency.InternetMs), D(Latency.GatewayMs));
+
+    public string ToJson(bool indented = false) => JsonSerializer.Serialize(this, indented ? SnapshotJson.Default.SnapshotV1 : SnapshotJson.Compact.SnapshotV1);
+
+    /// <summary>Le o JSON; vazio, invalido ou de schema futuro = null (quem le decide o que mostrar). Nunca lanca.</summary>
+    public static SnapshotV1? TryParse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            var s = JsonSerializer.Deserialize(json, SnapshotJson.Default.SnapshotV1);
+            return s is { Schema: SchemaVersion } ? s : null;
+        }
+        catch (JsonException) { return null; }
+        catch (NotSupportedException) { return null; }
+    }
+}
+
+public sealed class LatencyV1
+{
+    public bool Enabled { get; set; }
+    public double? InternetMs { get; set; }
+    public double? GatewayMs { get; set; }
+}
+
+/// <summary>Historico por serie, ate 60 pontos; null = sem leitura naquele ponto.</summary>
+public sealed class HistoryV1
+{
+    public int StepSec { get; set; } = 1;
+    public List<double?> Cpu { get; set; } = new();
+    public List<double?> Mem { get; set; } = new();
+    public List<double?> Gpu { get; set; } = new();
+    public List<double?> Disk { get; set; } = new();
+    public List<double?> Net { get; set; } = new();
+    public List<double?> Latency { get; set; } = new();
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    NumberHandling = JsonNumberHandling.Strict, DefaultIgnoreCondition = JsonIgnoreCondition.Never)]
+[JsonSerializable(typeof(SnapshotV1))]
+internal sealed partial class SnapshotJson : JsonSerializerContext
+{
+    internal static SnapshotJson Compact { get; } = new(new JsonSerializerOptions
+    {
+        WriteIndented = false, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, NumberHandling = JsonNumberHandling.Strict,
+        TypeInfoResolver = Default,
+    });
+}

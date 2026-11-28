@@ -1,0 +1,16 @@
+{
+  "comment": "Vetores de faixa e nivel do anel (percentual -> faixa sem memoria, nivel 0..24, -1 = sem dado). As faixas NAO vao no Snapshot: cada lado as calcula e estes vetores garantem que concordam.",
+  "cases": [
+    { "percent": 0,    "band": "Normal",   "level": 0 },
+    { "percent": 6.9,  "band": "Normal",   "level": 0 },
+    { "percent": 7,    "band": "Normal",   "level": 2 },
+    { "percent": 50,   "band": "Normal",   "level": 12 },
+    { "percent": 69.9, "band": "Normal",   "level": 17 },
+    { "percent": 70,   "band": "High",     "level": 17 },
+    { "percent": 89.9, "band": "High",     "level": 22 },
+    { "percent": 90,   "band": "Critical", "level": 22 },
+    { "percent": 97.9, "band": "Critical", "level": 23 },
+    { "percent": 98,   "band": "Critical", "level": 24 },
+    { "percent": null, "band": "NoData",   "level": -1 }
+  ]
+}

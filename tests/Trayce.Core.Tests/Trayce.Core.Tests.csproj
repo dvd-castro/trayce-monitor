@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Testes do Trayce.Core (Linux). Reaproveita por link os testes portateis do Windows (CoreTests.cs) e roda
+       os vetores de contrato compartilhados (contract/vectors) e as amostras de /proc gravadas (fixtures). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.5.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Trayce.Core\Trayce.Core.csproj" />
+    <Compile Include="..\TrayceMonitor.Tests\CoreTests.cs" Link="Shared\CoreTests.cs" />
+    <None Include="..\..\assets\brand\tokens.json" Link="tokens.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\contract\vectors\**\*" Link="vectors\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
