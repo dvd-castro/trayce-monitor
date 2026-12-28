@@ -21,10 +21,11 @@ public enum SnapshotState
 public readonly record struct SystemSnapshot(
     double Cpu, double MemPercent, double MemUsedGb, double MemTotalGb, double Gpu, double GpuTempC,
     double DiskReadBps, double DiskWriteBps, double NetRxBps, double NetTxBps,
-    bool LatencyEnabled, double InternetMs, double GatewayMs)
+    bool LatencyEnabled, double InternetMs, double GatewayMs,
+    double CpuTempC = double.NaN, double NvmeTempC = double.NaN)
 {
     public static SystemSnapshot Empty => new(double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN,
-        double.NaN, double.NaN, double.NaN, double.NaN, false, double.NaN, double.NaN);
+        double.NaN, double.NaN, double.NaN, double.NaN, false, double.NaN, double.NaN, double.NaN, double.NaN);
 }
 
 /// <summary>Contrato JSON do Snapshot v1 (Portao tecnico do Artur, 4.2). Sem nomes de interface, IP ou volume.</summary>
@@ -42,6 +43,10 @@ public sealed class SnapshotV1
     public double? MemTotalGb { get; set; }
     public double? Gpu { get; set; }
     public double? GpuTempC { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? CpuTempC { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? NvmeTempC { get; set; }
     public double? DiskReadBps { get; set; }
     public double? DiskWriteBps { get; set; }
     public double? NetRxBps { get; set; }
@@ -57,14 +62,16 @@ public sealed class SnapshotV1
         Ts = ts.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
         Seq = seq, IntervalMs = intervalMs, State = state,
         Cpu = N(s.Cpu), MemPercent = N(s.MemPercent), MemUsedGb = N(s.MemUsedGb), MemTotalGb = N(s.MemTotalGb),
-        Gpu = N(s.Gpu), GpuTempC = N(s.GpuTempC), DiskReadBps = N(s.DiskReadBps), DiskWriteBps = N(s.DiskWriteBps),
+        Gpu = N(s.Gpu), GpuTempC = N(s.GpuTempC), CpuTempC = N(s.CpuTempC), NvmeTempC = N(s.NvmeTempC),
+        DiskReadBps = N(s.DiskReadBps), DiskWriteBps = N(s.DiskWriteBps),
         NetRxBps = N(s.NetRxBps), NetTxBps = N(s.NetTxBps),
         Latency = new LatencyV1 { Enabled = s.LatencyEnabled, InternetMs = N(s.InternetMs), GatewayMs = N(s.GatewayMs) },
         History = history ?? new HistoryV1(),
     };
 
     public SystemSnapshot ToSystem() => new(D(Cpu), D(MemPercent), D(MemUsedGb), D(MemTotalGb), D(Gpu), D(GpuTempC),
-        D(DiskReadBps), D(DiskWriteBps), D(NetRxBps), D(NetTxBps), Latency.Enabled, D(Latency.InternetMs), D(Latency.GatewayMs));
+        D(DiskReadBps), D(DiskWriteBps), D(NetRxBps), D(NetTxBps), Latency.Enabled, D(Latency.InternetMs), D(Latency.GatewayMs),
+        D(CpuTempC), D(NvmeTempC));
 
     public string ToJson(bool indented = false) => JsonSerializer.Serialize(this, indented ? SnapshotJson.Default.SnapshotV1 : SnapshotJson.Compact.SnapshotV1);
 

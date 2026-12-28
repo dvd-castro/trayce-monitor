@@ -27,6 +27,9 @@ public sealed record PresenterOptions(RingMetric Metric = RingMetric.Cpu, bool D
 /// </summary>
 public sealed class TrayPresenter
 {
+    public const double HotCpuTempC = 80.0;
+    public const double HotGpuTempC = 80.0;
+    public const double HotNvmeTempC = 70.0;
     public const int IdHeader = 1, IdSub = 2, IdCpu = 3, IdMem = 4, IdGpu = 5, IdDisk = 6, IdNet = 7, IdLat = 8,
         IdSep1 = 9, IdOpen = 10, IdPause = 11, IdDiscreet = 12, IdAutostart = 13, IdSep2 = 14, IdQuit = 15;
 
@@ -48,7 +51,7 @@ public sealed class TrayPresenter
         {
             Mode.Paused => "Pausado",
             Mode.Collecting => "…",
-            _ => o.Discreet ? Word(band) : Format.Percent(v),
+            _ => o.Discreet ? Word(band) : AnyHot(s) ? $"{Format.Percent(v)} 🔥" : Format.Percent(v),
         };
         var menu = BuildMenu(s, mode, o, band, name);
         string title = TitleText(s, mode, o, band, name);
@@ -75,15 +78,20 @@ public sealed class TrayPresenter
             : d ? "Modo discreto" : band is Band.High or Band.Critical ? $"{Format.Percent(Pick(s, o.Metric))} de uso" : "Nada perto do limite";
         m.Add(new(IdHeader, MenuKind.Info, head));
         m.Add(new(IdSub, MenuKind.Info, live && !d && mode == Mode.Live ? sub + " · ao vivo" : sub));
-        m.Add(new(IdCpu, MenuKind.Info, Line("CPU", live, d, Format.Percent(s.Cpu), s.Cpu, Bands.Of(s.Cpu))));
+        string cv = double.IsNaN(s.CpuTempC) ? Format.Percent(s.Cpu) : $"{Format.Percent(s.Cpu)} · {TempText(s.CpuTempC, HotCpuTempC)}";
+        m.Add(new(IdCpu, MenuKind.Info, Line("CPU", live, d, cv, s.Cpu, Bands.Of(s.Cpu))));
         m.Add(new(IdMem, MenuKind.Info, Line("Memória", live, d, $"{Format.Percent(s.MemPercent)} ({Format.Memory(s.MemUsedGb, s.MemTotalGb)})", s.MemPercent, Bands.Of(s.MemPercent))));
         if (double.IsNaN(s.Gpu) && live) m.Add(new(IdGpu, MenuKind.Info, "GPU: sem medição"));
         else
         {
-            string gv = double.IsNaN(s.GpuTempC) ? Format.Percent(s.Gpu) : $"{Format.Percent(s.Gpu)} · {Format.Temperature(s.GpuTempC)}";
+            string gv = double.IsNaN(s.GpuTempC) ? Format.Percent(s.Gpu) : $"{Format.Percent(s.Gpu)} · {TempText(s.GpuTempC, HotGpuTempC)}";
             m.Add(new(IdGpu, MenuKind.Info, Line("GPU", live, d, gv, s.Gpu, Bands.Of(s.Gpu))));
         }
-        m.Add(new(IdDisk, MenuKind.Info, live ? (d ? "Disco: " + (Active(s.DiskReadBps, s.DiskWriteBps) ? "Ativo" : "Normal") : $"Disco: ↓ {Format.Rate(s.DiskReadBps)} · ↑ {Format.Rate(s.DiskWriteBps)}") : "Disco: —"));
+        string diskLine = !live ? "Disco: —"
+            : d ? "Disco: " + (Active(s.DiskReadBps, s.DiskWriteBps) ? "Ativo" : "Normal")
+            : double.IsNaN(s.NvmeTempC) ? $"Disco: ↓ {Format.Rate(s.DiskReadBps)} · ↑ {Format.Rate(s.DiskWriteBps)}"
+            : $"Disco: ↓ {Format.Rate(s.DiskReadBps)} · ↑ {Format.Rate(s.DiskWriteBps)} · {TempText(s.NvmeTempC, HotNvmeTempC)}";
+        m.Add(new(IdDisk, MenuKind.Info, diskLine));
         m.Add(new(IdNet, MenuKind.Info, live ? (d ? "Rede: " + (Active(s.NetRxBps, s.NetTxBps) ? "Ativa" : "Parada") : $"Rede: ↓ {Format.Rate(s.NetRxBps)} · ↑ {Format.Rate(s.NetTxBps)}") : "Rede: —"));
         if (s.LatencyEnabled)
             m.Add(new(IdLat, MenuKind.Info, !live ? "Latência: —" : d ? "Latência: " + LatWord(s.GatewayMs) : $"Latência: roteador {Format.Latency(s.GatewayMs)} · internet {Format.Latency(s.InternetMs)}"));
@@ -97,6 +105,9 @@ public sealed class TrayPresenter
         return m;
     }
 
+    private static bool IsHot(double tempC, double limitC) => !double.IsNaN(tempC) && tempC > limitC;
+    private static bool AnyHot(SystemSnapshot s) => IsHot(s.CpuTempC, HotCpuTempC) || IsHot(s.GpuTempC, HotGpuTempC) || IsHot(s.NvmeTempC, HotNvmeTempC);
+    private static string TempText(double tempC, double limitC) => IsHot(tempC, limitC) ? $"{Format.Temperature(tempC)} 🔥" : Format.Temperature(tempC);
     private static double Pick(SystemSnapshot s, RingMetric m) => m switch { RingMetric.Memory => s.MemPercent, RingMetric.Gpu => s.Gpu, _ => s.Cpu };
     private static bool Active(double a, double b) => (!double.IsNaN(a) && a >= 1024) || (!double.IsNaN(b) && b >= 1024);
     private static string LatWord(double ms) => double.IsNaN(ms) ? "—" : ms < 50 ? "Boa" : ms < 150 ? "Alta" : "Muito alta";
