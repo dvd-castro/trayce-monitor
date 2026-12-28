@@ -22,10 +22,21 @@ public readonly record struct SystemSnapshot(
     double Cpu, double MemPercent, double MemUsedGb, double MemTotalGb, double Gpu, double GpuTempC,
     double DiskReadBps, double DiskWriteBps, double NetRxBps, double NetTxBps,
     bool LatencyEnabled, double InternetMs, double GatewayMs,
-    double CpuTempC = double.NaN, double NvmeTempC = double.NaN)
+    double CpuTempC = double.NaN, double NvmeTempC = double.NaN,
+    double AgyGemini5hPct = double.NaN, double AgyGeminiWeeklyPct = double.NaN,
+    double Agy3p5hPct = double.NaN, double Agy3pWeeklyPct = double.NaN,
+    double GrokRemainingPct = double.NaN,
+    double Claude5hPct = double.NaN, double ClaudeWeeklyPct = double.NaN,
+    double Codex5hPct = double.NaN, double CodexWeeklyPct = double.NaN,
+    double ClaudeFable5hPct = double.NaN)
 {
     public static SystemSnapshot Empty => new(double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN,
-        double.NaN, double.NaN, double.NaN, double.NaN, false, double.NaN, double.NaN, double.NaN, double.NaN);
+        double.NaN, double.NaN, double.NaN, double.NaN, false, double.NaN, double.NaN, double.NaN, double.NaN,
+        double.NaN, double.NaN, double.NaN, double.NaN,
+        double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN);
+
+    public AntigravityQuota Antigravity => new(AgyGemini5hPct, AgyGeminiWeeklyPct, Agy3p5hPct, Agy3pWeeklyPct);
+    public ExtraAiQuotas ExtraAi => new(GrokRemainingPct, Claude5hPct, ClaudeWeeklyPct, Codex5hPct, CodexWeeklyPct, ClaudeFable5hPct);
 }
 
 /// <summary>Contrato JSON do Snapshot v1 (Portao tecnico do Artur, 4.2). Sem nomes de interface, IP ou volume.</summary>
@@ -47,6 +58,26 @@ public sealed class SnapshotV1
     public double? CpuTempC { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? NvmeTempC { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AgyGemini5hPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AgyGeminiWeeklyPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Agy3p5hPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Agy3pWeeklyPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? GrokRemainingPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Claude5hPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? ClaudeWeeklyPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Codex5hPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? CodexWeeklyPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? ClaudeFable5hPct { get; set; }
     public double? DiskReadBps { get; set; }
     public double? DiskWriteBps { get; set; }
     public double? NetRxBps { get; set; }
@@ -63,6 +94,12 @@ public sealed class SnapshotV1
         Seq = seq, IntervalMs = intervalMs, State = state,
         Cpu = N(s.Cpu), MemPercent = N(s.MemPercent), MemUsedGb = N(s.MemUsedGb), MemTotalGb = N(s.MemTotalGb),
         Gpu = N(s.Gpu), GpuTempC = N(s.GpuTempC), CpuTempC = N(s.CpuTempC), NvmeTempC = N(s.NvmeTempC),
+        AgyGemini5hPct = N(s.AgyGemini5hPct), AgyGeminiWeeklyPct = N(s.AgyGeminiWeeklyPct),
+        Agy3p5hPct = N(s.Agy3p5hPct), Agy3pWeeklyPct = N(s.Agy3pWeeklyPct),
+        GrokRemainingPct = N(s.GrokRemainingPct),
+        Claude5hPct = N(s.Claude5hPct), ClaudeWeeklyPct = N(s.ClaudeWeeklyPct),
+        Codex5hPct = N(s.Codex5hPct), CodexWeeklyPct = N(s.CodexWeeklyPct),
+        ClaudeFable5hPct = N(s.ClaudeFable5hPct),
         DiskReadBps = N(s.DiskReadBps), DiskWriteBps = N(s.DiskWriteBps),
         NetRxBps = N(s.NetRxBps), NetTxBps = N(s.NetTxBps),
         Latency = new LatencyV1 { Enabled = s.LatencyEnabled, InternetMs = N(s.InternetMs), GatewayMs = N(s.GatewayMs) },
@@ -71,7 +108,8 @@ public sealed class SnapshotV1
 
     public SystemSnapshot ToSystem() => new(D(Cpu), D(MemPercent), D(MemUsedGb), D(MemTotalGb), D(Gpu), D(GpuTempC),
         D(DiskReadBps), D(DiskWriteBps), D(NetRxBps), D(NetTxBps), Latency.Enabled, D(Latency.InternetMs), D(Latency.GatewayMs),
-        D(CpuTempC), D(NvmeTempC));
+        D(CpuTempC), D(NvmeTempC), D(AgyGemini5hPct), D(AgyGeminiWeeklyPct), D(Agy3p5hPct), D(Agy3pWeeklyPct),
+        D(GrokRemainingPct), D(Claude5hPct), D(ClaudeWeeklyPct), D(Codex5hPct), D(CodexWeeklyPct), D(ClaudeFable5hPct));
 
     public string ToJson(bool indented = false) => JsonSerializer.Serialize(this, indented ? SnapshotJson.Default.SnapshotV1 : SnapshotJson.Compact.SnapshotV1);
 

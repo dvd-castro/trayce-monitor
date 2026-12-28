@@ -23,6 +23,8 @@ internal sealed class App
     private DateTime _stamp;
     private volatile bool _paused;
     private LatencyProbe? _latency;
+    private AntigravityProbe? _antigravity;
+    private ExtraAiQuotaProbe? _extraAi;
     private (int Level, Band Band, Mode Mode, bool Light) _drawn = (-99, Band.NoData, Mode.Collecting, false);
     private Process? _panel;
     private readonly AlertTracker _alerts = new();
@@ -57,8 +59,12 @@ internal sealed class App
         _notifier.Action += k => { if (k == "open") OpenPanel(); else if (k == "silence") { _alerts.Silence(DateTimeOffset.UtcNow); _log("alerta silenciado por 1 hora"); } };
 
         using var gpu = GpuProbe.Default();
+        _antigravity = new AntigravityProbe();
+        _antigravity.Start();
+        _extraAi = new ExtraAiQuotaProbe();
+        _extraAi.Start();
         ApplyLatency();
-        var sampler = new LinuxSampler(gpu: gpu, latency: _latency);
+        var sampler = new LinuxSampler(gpu: gpu, latency: _latency, antigravity: _antigravity, extraAi: _extraAi);
         var supervise = tray.SuperviseAsync(ct);
         Publish(tray, sampler.Sample(), Mode.Collecting);
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(_s.IntervalMs));
@@ -71,7 +77,7 @@ internal sealed class App
             }
         }
         catch (OperationCanceledException) { }
-        _latency?.Dispose(); _notifier?.Dispose();
+        _latency?.Dispose(); _antigravity?.Dispose(); _extraAi?.Dispose(); _notifier?.Dispose();
         await supervise;
         return 0;
     }
@@ -113,7 +119,7 @@ internal sealed class App
         switch (key)
         {
             case "quit": Quit(); break;
-            case "pause": _paused = !_paused; if (_latency is not null) _latency.Paused = _paused; break;
+            case "pause": _paused = !_paused; if (_latency is not null) _latency.Paused = _paused; if (_antigravity is not null) _antigravity.Paused = _paused; if (_extraAi is not null) _extraAi.Paused = _paused; break;
             case "discreet": _s.Discreet = !_s.Discreet; Save(); break;
             case "autostart":
                 try { _autostart.Set(!_autostart.IsEnabled()); } catch (IOException e) { _log($"autostart: {e.Message}"); }

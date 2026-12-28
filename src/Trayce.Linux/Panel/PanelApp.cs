@@ -21,8 +21,13 @@ internal sealed class PanelApp
     private Gtk.Label? _head, _sub;
     private readonly Dictionary<int, Adw.ActionRow> _rows = new();
     private readonly Dictionary<int, Gtk.LevelBar> _bars = new();
+    private readonly Dictionary<string, (Adw.ActionRow Row, Gtk.LevelBar Bar)> _aiRows = new();
+    private Adw.PreferencesGroup? _aiGroup;
+    private string? _agyIconPath;
     private LinuxSampler? _sampler;
     private GpuProbe? _gpu;
+    private AntigravityProbe? _antigravity;
+    private ExtraAiQuotaProbe? _extraAi;
     private readonly TrayPresenter _presenter = new();
     private uint _timer;
 
@@ -43,8 +48,14 @@ internal sealed class PanelApp
     private void Build(Adw.Application app)
     {
         _building = true;
+        InstallCss();
+        _agyIconPath = FindAntigravityIcon();
         _gpu = GpuProbe.Default();
-        _sampler = new LinuxSampler(gpu: _gpu);
+        _antigravity = new AntigravityProbe();
+        _antigravity.Start();
+        _extraAi = new ExtraAiQuotaProbe();
+        _extraAi.Start();
+        _sampler = new LinuxSampler(gpu: _gpu, antigravity: _antigravity, extraAi: _extraAi);
         _sampler.Sample();
 
         var win = Adw.ApplicationWindow.New(app);
@@ -91,6 +102,23 @@ internal sealed class PanelApp
         }
         page.Add(reads);
 
+        var aiGroup = Adw.PreferencesGroup.New();
+        aiGroup.SetTitle("Limites de IA");
+        aiGroup.SetDescription("Cotas restantes via CLI · atualiza a cada 3 min.");
+        aiGroup.SetVisible(false);
+        AddAiRow(aiGroup, "agy_g5", "Gemini · 5 horas", _agyIconPath);
+        AddAiRow(aiGroup, "agy_gw", "Gemini · Semanal", _agyIconPath);
+        AddAiRow(aiGroup, "agy_t5", "Claude e GPT · 5 horas", _agyIconPath);
+        AddAiRow(aiGroup, "agy_tw", "Claude e GPT · Semanal", _agyIconPath);
+        AddAiRow(aiGroup, "claude_5h", "Claude Code · 5 horas", null);
+        AddAiRow(aiGroup, "claude_wk", "Claude Code · Semanal", null);
+        AddAiRow(aiGroup, "claude_fable_5h", "Claude Fable · 5 horas", null);
+        AddAiRow(aiGroup, "codex_5h", "Codex · 5 horas", null);
+        AddAiRow(aiGroup, "codex_wk", "Codex · Semanal", null);
+        AddAiRow(aiGroup, "grok", "Grok", null);
+        _aiGroup = aiGroup;
+        page.Add(aiGroup);
+
         var set = Adw.PreferencesGroup.New();
         set.SetTitle("Ajustes");
         set.Add(Switch("Modo discreto", "Esconde números e nomes; só palavras como Normal e Alta.", _s.Discreet, v => _s.Discreet = v));
@@ -99,7 +127,17 @@ internal sealed class PanelApp
         set.Add(Switch("Alerta de GPU quente", "Notificação do sistema quando a temperatura passa do limite.", _s.AlertsEnabled, v => _s.AlertsEnabled = v));
         var combo = Adw.ComboRow.New();
         combo.SetTitle("O anel mostra");
-        combo.SetModel(Gtk.StringList.New(["CPU", "Memória", "GPU"]));
+        combo.SetModel(Gtk.StringList.New([
+            "CPU",
+            "Memória",
+            "GPU",
+            "Antigravity · Gemini (5h)",
+            "Antigravity · Claude e GPT (5h)",
+            "Claude · 5h",
+            "Claude · Fable (5h)",
+            "Grok",
+            "Codex · 5h",
+        ]));
         combo.SetSelected((uint)_s.RingMetric);
         combo.OnNotify += (_, e) => { if (!_building && e.Pspec.GetName() == "selected") { _s.RingMetric = (RingMetric)combo.GetSelected(); Save(); } };
         set.Add(combo);
@@ -120,7 +158,7 @@ internal sealed class PanelApp
         var keys = Gtk.EventControllerKey.New();
         keys.OnKeyPressed += (_, a) => { if (a.Keyval == 65307 /* GDK_KEY_Escape */) { win.Close(); return true; } return false; };
         win.AddController(keys);
-        win.OnCloseRequest += (_, _) => { if (_timer != 0) GLib.Functions.SourceRemove(_timer); _gpu?.Dispose(); _win = null; return false; };
+        win.OnCloseRequest += (_, _) => { if (_timer != 0) GLib.Functions.SourceRemove(_timer); _extraAi?.Dispose(); _antigravity?.Dispose(); _gpu?.Dispose(); _win = null; return false; };
 
         _timer = GLib.Functions.TimeoutAdd(0, 1000, () => { Refresh(); return true; });
         Refresh();
@@ -146,13 +184,124 @@ internal sealed class PanelApp
         _ring.SetPaintable(px);
         _head!.SetLabel(c.Menu[0].Label);
         _sub!.SetLabel(c.Menu[1].Label);
+        var present = new HashSet<int>();
         foreach (var e in c.Menu)
         {
+            present.Add(e.Id);
             if (!_rows.TryGetValue(e.Id, out var row)) continue;
             int i = e.Label.IndexOf(": ", StringComparison.Ordinal);
             row.SetSubtitle(i >= 0 ? e.Label[(i + 2)..] : e.Label);
         }
         SetBar(TrayPresenter.IdCpu, snap.Cpu); SetBar(TrayPresenter.IdMem, snap.MemPercent); SetBar(TrayPresenter.IdGpu, snap.Gpu);
+
+        var agy = snap.Antigravity;
+        var ex = snap.ExtraAi;
+        bool anyAi = false;
+        anyAi |= UpdateAiRow("agy_g5", agy.Gemini5hPct);
+        anyAi |= UpdateAiRow("agy_gw", agy.GeminiWeeklyPct);
+        anyAi |= UpdateAiRow("agy_t5", agy.ThirdParty5hPct);
+        anyAi |= UpdateAiRow("agy_tw", agy.ThirdPartyWeeklyPct);
+        anyAi |= UpdateAiRow("claude_5h", ex.Claude5hPct);
+        anyAi |= UpdateAiRow("claude_wk", ex.ClaudeWeeklyPct);
+        anyAi |= UpdateAiRow("claude_fable_5h", ex.ClaudeFable5hPct);
+        anyAi |= UpdateAiRow("codex_5h", ex.Codex5hPct);
+        anyAi |= UpdateAiRow("codex_wk", ex.CodexWeeklyPct);
+        anyAi |= UpdateAiRow("grok", ex.GrokRemainingPct);
+        _aiGroup?.SetVisible(anyAi);
+    }
+
+    private void AddAiRow(Adw.PreferencesGroup group, string key, string title, string? iconPath)
+    {
+        var row = Adw.ActionRow.New();
+        row.SetTitle(title);
+        row.SetSubtitle("—");
+        row.SetVisible(false);
+        if (iconPath is not null)
+        {
+            var img = Gtk.Image.NewFromFile(iconPath);
+            img.SetPixelSize(24);
+            img.SetValign(Gtk.Align.Center);
+            row.AddPrefix(img);
+        }
+        var bar = Gtk.LevelBar.NewForInterval(0, 100);
+        bar.SetValue(0);
+        bar.SetValign(Gtk.Align.Center);
+        bar.SetSizeRequest(110, -1);
+        bar.AddCssClass("quota-bar");
+        row.AddSuffix(bar);
+        group.Add(row);
+        _aiRows[key] = (row, bar);
+    }
+
+    private bool UpdateAiRow(string key, double remainingPct)
+    {
+        if (!_aiRows.TryGetValue(key, out var item)) return false;
+        if (double.IsNaN(remainingPct))
+        {
+            item.Row.SetVisible(false);
+            return false;
+        }
+        double clamped = Math.Clamp(remainingPct, 0, 100);
+        item.Row.SetVisible(true);
+        if (_s.Discreet)
+        {
+            item.Row.SetSubtitle(clamped <= 5 ? "Esgotada" : clamped <= 25 ? "Baixa" : "Normal");
+            item.Bar.SetVisible(false);
+        }
+        else
+        {
+            item.Row.SetSubtitle($"{Format.Percent(clamped)} restante");
+            item.Bar.SetVisible(true);
+            item.Bar.SetValue(clamped);
+            item.Bar.RemoveCssClass("quota-good");
+            item.Bar.RemoveCssClass("quota-warn");
+            item.Bar.RemoveCssClass("quota-low");
+            item.Bar.AddCssClass(clamped >= 50 ? "quota-good" : clamped >= 25 ? "quota-warn" : "quota-low");
+        }
+        return true;
+    }
+
+    private static string? FindAntigravityIcon()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrEmpty(home)) return null;
+        foreach (var rel in new[]
+        {
+            ".local/share/icons/hicolor/512x512/apps/antigravity-app.png",
+            ".local/share/icons/hicolor/256x256/apps/antigravity-app.png",
+            ".local/share/icons/hicolor/128x128/apps/antigravity-app.png",
+        })
+        {
+            string p = Path.Combine(home, rel);
+            if (File.Exists(p)) return p;
+        }
+        return null;
+    }
+
+    private static void InstallCss()
+    {
+        var display = Gdk.Display.GetDefault();
+        if (display is null) return;
+        var css = Gtk.CssProvider.New();
+        css.LoadFromString("""
+            levelbar.quota-bar trough {
+                min-height: 8px;
+                border-radius: 99px;
+            }
+            levelbar.quota-bar block.filled {
+                border-radius: 99px;
+            }
+            levelbar.quota-good block.filled {
+                background-color: #26a269;
+            }
+            levelbar.quota-warn block.filled {
+                background-color: #e5a50a;
+            }
+            levelbar.quota-low block.filled {
+                background-color: #c01c28;
+            }
+            """);
+        Gtk.StyleContext.AddProviderForDisplay(display, css, 600 /* GTK_STYLE_PROVIDER_PRIORITY_APPLICATION */);
     }
 
     private void SetBar(int id, double pct)
