@@ -7,6 +7,7 @@ use crate::contract::SystemSnapshot;
 use crate::gpu::GpuProbe;
 use crate::latency::LatencyProbe;
 use crate::proc_parsers;
+use crate::temps::HwmonTempReader;
 
 const SECTOR_BYTES: u64 = 512;
 
@@ -213,17 +214,20 @@ pub struct LinuxSampler {
     cpu: CpuCollector,
     disk: DiskCollector,
     net: NetCollector,
+    temps: HwmonTempReader,
     gpu: Option<GpuProbe>,
 }
 
 impl LinuxSampler {
     pub fn new(fs: FsRoot, gpu: Option<GpuProbe>) -> Self {
+        let temps = HwmonTempReader::discover(&fs);
         Self {
             fs,
             epoch: Instant::now(),
             cpu: CpuCollector::new(),
             disk: DiskCollector::new(),
             net: NetCollector::new(),
+            temps,
             gpu,
         }
     }
@@ -239,6 +243,7 @@ impl LinuxSampler {
             .as_ref()
             .map(|g| g.read())
             .unwrap_or((f64::NAN, f64::NAN));
+        let temps = self.temps.read(&self.fs);
         let (latency_enabled, internet_ms, gateway_ms) = match latency {
             Some(l) if l.is_running() => (true, l.internet_ms(), l.gateway_ms()),
             _ => (false, f64::NAN, f64::NAN),
@@ -250,6 +255,8 @@ impl LinuxSampler {
             mem_total_gb,
             gpu,
             gpu_temp_c,
+            cpu_temp_c: temps.cpu_temp_c,
+            nvme_temp_c: temps.nvme_temp_c,
             disk_read_bps,
             disk_write_bps,
             net_rx_bps,

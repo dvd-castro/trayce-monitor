@@ -62,6 +62,9 @@ impl Default for PresenterOptions {
     }
 }
 
+pub const HOT_CPU_TEMP_C: f64 = 80.0;
+pub const HOT_GPU_TEMP_C: f64 = 80.0;
+pub const HOT_NVME_TEMP_C: f64 = 70.0;
 pub const ID_HEADER: i32 = 1;
 pub const ID_SUB: i32 = 2;
 pub const ID_CPU: i32 = 3;
@@ -120,6 +123,8 @@ impl TrayPresenter {
             Mode::Live => {
                 if o.discreet {
                     word(band).to_string()
+                } else if any_hot(s) {
+                    format!("{} 🔥", format::percent(v))
                 } else {
                     format::percent(v)
                 }
@@ -144,6 +149,24 @@ pub fn word(b: Band) -> &'static str {
         Band::High => "Alta",
         Band::NoData => "—",
         Band::Normal => "Normal",
+    }
+}
+
+fn is_hot(temp_c: f64, limit_c: f64) -> bool {
+    !temp_c.is_nan() && temp_c > limit_c
+}
+
+fn any_hot(s: &SystemSnapshot) -> bool {
+    is_hot(s.cpu_temp_c, HOT_CPU_TEMP_C)
+        || is_hot(s.gpu_temp_c, HOT_GPU_TEMP_C)
+        || is_hot(s.nvme_temp_c, HOT_NVME_TEMP_C)
+}
+
+fn temp_text(temp_c: f64, limit_c: f64) -> String {
+    if is_hot(temp_c, limit_c) {
+        format!("{} 🔥", format::temperature(temp_c))
+    } else {
+        format::temperature(temp_c)
     }
 }
 
@@ -261,10 +284,19 @@ fn build_menu(
         action_key: None,
         checked: false,
     });
+    let cv = if s.cpu_temp_c.is_nan() {
+        format::percent(s.cpu)
+    } else {
+        format!(
+            "{} · {}",
+            format::percent(s.cpu),
+            temp_text(s.cpu_temp_c, HOT_CPU_TEMP_C)
+        )
+    };
     m.push(MenuEntry {
         id: ID_CPU,
         kind: MenuKind::Info,
-        label: line("CPU", live, d, format::percent(s.cpu), Bands::of(s.cpu)),
+        label: line("CPU", live, d, cv, Bands::of(s.cpu)),
         action_key: None,
         checked: false,
     });
@@ -294,7 +326,7 @@ fn build_menu(
             format!(
                 "{} · {}",
                 format::percent(s.gpu),
-                format::temperature(s.gpu_temp_c)
+                temp_text(s.gpu_temp_c, HOT_GPU_TEMP_C)
             )
         };
         line("GPU", live, d, gv, Bands::of(s.gpu))
@@ -317,11 +349,18 @@ fn build_menu(
                 "Normal"
             }
         )
-    } else {
+    } else if s.nvme_temp_c.is_nan() {
         format!(
             "Disco: ↓ {} · ↑ {}",
             format::rate(s.disk_read_bps),
             format::rate(s.disk_write_bps)
+        )
+    } else {
+        format!(
+            "Disco: ↓ {} · ↑ {} · {}",
+            format::rate(s.disk_read_bps),
+            format::rate(s.disk_write_bps),
+            temp_text(s.nvme_temp_c, HOT_NVME_TEMP_C)
         )
     };
     m.push(MenuEntry {

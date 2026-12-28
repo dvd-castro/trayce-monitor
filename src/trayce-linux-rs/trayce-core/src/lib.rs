@@ -11,3 +11,4 @@ pub mod presenter;
 pub mod proc_parsers;
 pub mod ring_icon;
 pub mod settings;
+pub mod temps;
