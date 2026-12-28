@@ -1,0 +1,25 @@
+[package]
+name = "trayce-linux"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[[bin]]
+name = "trayce-monitor-rs"
+path = "src/main.rs"
+
+[[bin]]
+name = "trayce-panel-rs"
+path = "src/panel_main.rs"
+required-features = ["panel"]
+
+[features]
+default = []
+panel = ["dep:gtk4", "dep:libadwaita"]
+
+[dependencies]
+trayce-core = { path = "../trayce-core" }
+ksni = { version = "0.2", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+gtk4 = { version = "0.9", optional = true, features = ["v4_12"] }
+libadwaita = { version = "0.7", optional = true, features = ["v1_5"] }
