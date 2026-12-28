@@ -16,8 +16,10 @@ pub fn run() -> i32 {
     use gtk4::prelude::*;
     use libadwaita as adw;
     use adw::prelude::*;
+    use trayce_core::ai_quota::AiQuotaProbe;
     use trayce_core::autostart::Autostart;
     use trayce_core::collectors::{FsRoot, LinuxSampler};
+    use trayce_core::format;
     use trayce_core::gpu::GpuProbe;
     use trayce_core::palette::RingPalette;
     use trayce_core::presenter::{
@@ -43,11 +45,12 @@ pub fn run() -> i32 {
         let settings = Rc::new(RefCell::new(initial));
         let building = Rc::new(RefCell::new(true));
 
+        let ai_quota = Rc::new(AiQuotaProbe::new());
         let sampler = Rc::new(RefCell::new(LinuxSampler::new(
             FsRoot::default(),
             GpuProbe::discover(),
         )));
-        let _ = sampler.borrow_mut().sample(None);
+        let _ = sampler.borrow_mut().sample_with_ai(None, Some(&ai_quota));
         let presenter = Rc::new(RefCell::new(TrayPresenter::new()));
 
         let win = adw::ApplicationWindow::builder()
@@ -106,6 +109,64 @@ pub fn run() -> i32 {
             rows.push((id, row));
         }
         page.add(&reads);
+
+        if let Some(display) = gtk4::gdk::Display::default() {
+            let css = gtk4::CssProvider::new();
+            css.load_from_data(
+                "levelbar.quota-bar trough { min-height: 8px; border-radius: 99px; } \
+                 levelbar.quota-bar block.filled { border-radius: 99px; } \
+                 levelbar.quota-good block.filled { background-color: #26a269; } \
+                 levelbar.quota-warn block.filled { background-color: #e5a50a; } \
+                 levelbar.quota-low block.filled { background-color: #c01c28; }",
+            );
+            gtk4::style_context_add_provider_for_display(
+                &display,
+                &css,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+
+        let agy_icon = find_antigravity_icon();
+        let ai_group = adw::PreferencesGroup::builder()
+            .title("Limites de IA")
+            .description("Cotas restantes via CLI · atualiza a cada 3 min.")
+            .visible(false)
+            .build();
+        let mut ai_rows: Vec<(&'static str, adw::ActionRow, gtk4::LevelBar)> = Vec::new();
+        for (key, title, use_agy_icon) in [
+            ("agy_g5", "Gemini · 5 horas", true),
+            ("agy_gw", "Gemini · Semanal", true),
+            ("agy_t5", "Claude e GPT · 5 horas", true),
+            ("agy_tw", "Claude e GPT · Semanal", true),
+            ("claude_5h", "Claude Code · 5 horas", false),
+            ("claude_wk", "Claude Code · Semanal", false),
+            ("claude_fable_5h", "Claude Fable · 5 horas", false),
+            ("codex_5h", "Codex · 5 horas", false),
+            ("codex_wk", "Codex · Semanal", false),
+            ("grok", "Grok", false),
+        ] {
+            let row = adw::ActionRow::builder()
+                .title(title)
+                .subtitle("—")
+                .visible(false)
+                .build();
+            if use_agy_icon {
+                if let Some(ref icon_path) = agy_icon {
+                    let img = gtk4::Image::from_file(icon_path);
+                    img.set_pixel_size(24);
+                    img.set_valign(gtk4::Align::Center);
+                    row.add_prefix(&img);
+                }
+            }
+            let bar = gtk4::LevelBar::for_interval(0.0, 100.0);
+            bar.set_valign(gtk4::Align::Center);
+            bar.set_size_request(110, -1);
+            bar.add_css_class("quota-bar");
+            row.add_suffix(&bar);
+            ai_group.add(&row);
+            ai_rows.push((key, row, bar));
+        }
+        page.add(&ai_group);
 
         // Ajustes
         let set_group = adw::PreferencesGroup::builder().title("Ajustes").build();
@@ -298,6 +359,7 @@ pub fn run() -> i32 {
 
         let refresh = {
             let sampler = Rc::clone(&sampler);
+            let ai_quota = Rc::clone(&ai_quota);
             let presenter = Rc::clone(&presenter);
             let settings = Rc::clone(&settings);
             let ring = ring.clone();
@@ -305,8 +367,10 @@ pub fn run() -> i32 {
             let sub = sub.clone();
             let rows = rows.clone();
             let bars = bars.clone();
+            let ai_group = ai_group.clone();
+            let ai_rows = ai_rows.clone();
             move || {
-                let snap = sampler.borrow_mut().sample(None);
+                let snap = sampler.borrow_mut().sample_with_ai(None, Some(&ai_quota));
                 let s = settings.borrow();
                 let c = presenter.borrow_mut().build(
                     &snap,
@@ -356,6 +420,54 @@ pub fn run() -> i32 {
                         bar.set_value(pct.clamp(0.0, 100.0));
                     }
                 }
+                let mut any_ai = false;
+                for (key, row, bar) in &ai_rows {
+                    let val = match *key {
+                        "agy_g5" => snap.agy_gemini_5h_pct,
+                        "agy_gw" => snap.agy_gemini_weekly_pct,
+                        "agy_t5" => snap.agy_3p_5h_pct,
+                        "agy_tw" => snap.agy_3p_weekly_pct,
+                        "claude_5h" => snap.claude_5h_pct,
+                        "claude_wk" => snap.claude_weekly_pct,
+                        "claude_fable_5h" => snap.claude_fable_5h_pct,
+                        "codex_5h" => snap.codex_5h_pct,
+                        "codex_wk" => snap.codex_weekly_pct,
+                        "grok" => snap.grok_remaining_pct,
+                        _ => f64::NAN,
+                    };
+                    if val.is_nan() {
+                        row.set_visible(false);
+                        continue;
+                    }
+                    any_ai = true;
+                    let clamped = val.clamp(0.0, 100.0);
+                    row.set_visible(true);
+                    if s.discreet {
+                        row.set_subtitle(if clamped <= 5.0 {
+                            "Esgotada"
+                        } else if clamped <= 25.0 {
+                            "Baixa"
+                        } else {
+                            "Normal"
+                        });
+                        bar.set_visible(false);
+                    } else {
+                        row.set_subtitle(&format!("{} restante", format::percent(clamped)));
+                        bar.set_visible(true);
+                        bar.set_value(clamped);
+                        bar.remove_css_class("quota-good");
+                        bar.remove_css_class("quota-warn");
+                        bar.remove_css_class("quota-low");
+                        bar.add_css_class(if clamped >= 50.0 {
+                            "quota-good"
+                        } else if clamped >= 25.0 {
+                            "quota-warn"
+                        } else {
+                            "quota-low"
+                        });
+                    }
+                }
+                ai_group.set_visible(any_ai);
             }
         };
 
@@ -372,4 +484,20 @@ pub fn run() -> i32 {
     });
 
     app.run().value()
+}
+
+#[cfg(feature = "panel")]
+fn find_antigravity_icon() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
+    for rel in [
+        ".local/share/icons/hicolor/512x512/apps/antigravity-app.png",
+        ".local/share/icons/hicolor/256x256/apps/antigravity-app.png",
+        ".local/share/icons/hicolor/128x128/apps/antigravity-app.png",
+    ] {
+        let p = home.join(rel);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
 }

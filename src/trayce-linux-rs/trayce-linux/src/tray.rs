@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
 use ksni::{Icon, ToolTip, Tray, TrayService};
+use trayce_core::ai_quota::AiQuotaProbe;
 use trayce_core::alert_tracker::AlertTracker;
 use trayce_core::autostart::Autostart;
 use trayce_core::collectors::{FsRoot, LinuxSampler};
@@ -214,9 +215,10 @@ pub fn run() {
 
     let mut sampler = LinuxSampler::new(FsRoot::default(), GpuProbe::discover());
     let mut latency = LatencyProbe::new();
+    let ai_quota = AiQuotaProbe::new();
     latency.set_enabled(settings.latency_enabled);
     let mut alerts = AlertTracker::new();
-    let mut last_snap = sampler.sample(Some(&latency));
+    let mut last_snap = sampler.sample_with_ai(Some(&latency), Some(&ai_quota));
     let mut settings_mtime = std::fs::metadata(&settings_path)
         .and_then(|m| m.modified())
         .ok();
@@ -246,8 +248,9 @@ pub fn run() {
             let st = shared.lock().unwrap();
             st.mode == Mode::Paused
         };
+        ai_quota.set_paused(paused);
         if !paused {
-            last_snap = sampler.sample(Some(&latency));
+            last_snap = sampler.sample_with_ai(Some(&latency), Some(&ai_quota));
         }
 
         let alert_msg = {

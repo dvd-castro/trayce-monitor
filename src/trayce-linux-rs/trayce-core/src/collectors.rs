@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::ai_quota::AiQuotaProbe;
 use crate::contract::SystemSnapshot;
 use crate::gpu::GpuProbe;
 use crate::latency::LatencyProbe;
@@ -233,6 +234,14 @@ impl LinuxSampler {
     }
 
     pub fn sample(&mut self, latency: Option<&LatencyProbe>) -> SystemSnapshot {
+        self.sample_with_ai(latency, None)
+    }
+
+    pub fn sample_with_ai(
+        &mut self,
+        latency: Option<&LatencyProbe>,
+        ai_quota: Option<&AiQuotaProbe>,
+    ) -> SystemSnapshot {
         let now_ms = self.epoch.elapsed().as_millis() as i64;
         let cpu = self.cpu.sample(&self.fs);
         let (mem_percent, mem_used_gb, mem_total_gb) = sample_memory(&self.fs);
@@ -248,6 +257,7 @@ impl LinuxSampler {
             Some(l) if l.is_running() => (true, l.internet_ms(), l.gateway_ms()),
             _ => (false, f64::NAN, f64::NAN),
         };
+        let ai = ai_quota.map(|p| p.current()).unwrap_or_default();
         SystemSnapshot {
             cpu,
             mem_percent,
@@ -264,16 +274,16 @@ impl LinuxSampler {
             latency_enabled,
             internet_ms,
             gateway_ms,
-            agy_gemini_5h_pct: f64::NAN,
-            agy_gemini_weekly_pct: f64::NAN,
-            agy_3p_5h_pct: f64::NAN,
-            agy_3p_weekly_pct: f64::NAN,
-            grok_remaining_pct: f64::NAN,
-            claude_5h_pct: f64::NAN,
-            claude_weekly_pct: f64::NAN,
-            claude_fable_5h_pct: f64::NAN,
-            codex_5h_pct: f64::NAN,
-            codex_weekly_pct: f64::NAN,
+            agy_gemini_5h_pct: ai.antigravity.gemini_5h_pct,
+            agy_gemini_weekly_pct: ai.antigravity.gemini_weekly_pct,
+            agy_3p_5h_pct: ai.antigravity.third_party_5h_pct,
+            agy_3p_weekly_pct: ai.antigravity.third_party_weekly_pct,
+            grok_remaining_pct: ai.extra.grok_remaining_pct,
+            claude_5h_pct: ai.extra.claude_5h_pct,
+            claude_weekly_pct: ai.extra.claude_weekly_pct,
+            claude_fable_5h_pct: ai.extra.claude_fable_5h_pct,
+            codex_5h_pct: ai.extra.codex_5h_pct,
+            codex_weekly_pct: ai.extra.codex_weekly_pct,
         }
     }
 }

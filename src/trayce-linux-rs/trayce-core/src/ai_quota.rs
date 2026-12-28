@@ -1,3 +1,12 @@
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, SystemTime};
+
 use serde_json::Value;
 
 /// Remaining Antigravity quotas (0..100%). `NaN` = unavailable.
@@ -205,6 +214,221 @@ fn read_remaining(obj: Option<&Value>, field: &str) -> f64 {
         .and_then(|v| v.as_f64())
         .map(|used| (100.0 - used).clamp(0.0, 100.0))
         .unwrap_or(f64::NAN)
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AiQuotaSnapshot {
+    pub antigravity: AntigravityQuota,
+    pub extra: ExtraAiQuotas,
+}
+
+/// Cross-platform background poller (3 min) for Antigravity (`agy`), Grok (`grok`),
+/// Claude Code statusline JSON, and GPT/Codex local JSONL session logs.
+/// Silently skips missing or unauthenticated CLIs.
+pub struct AiQuotaProbe {
+    state: Arc<Mutex<AiQuotaSnapshot>>,
+    paused: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Default for AiQuotaProbe {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AiQuotaProbe {
+    pub const INTERVAL: Duration = Duration::from_secs(180);
+
+    pub fn new() -> Self {
+        let state = Arc::new(Mutex::new(AiQuotaSnapshot::default()));
+        let paused = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+
+        let home = user_home();
+        let agy_path = find_cli("agy", home.as_deref());
+        let grok_path = find_cli("grok", home.as_deref());
+
+        let state_bg = Arc::clone(&state);
+        let paused_bg = Arc::clone(&paused);
+        let stop_bg = Arc::clone(&stop);
+
+        let handle = thread::Builder::new()
+            .name("ai-quota".to_string())
+            .spawn(move || {
+                while !stop_bg.load(Ordering::Relaxed) {
+                    if !paused_bg.load(Ordering::Relaxed) {
+                        let agy = agy_path.as_deref().and_then(run_agy);
+                        let grok = grok_path.as_deref().and_then(run_grok);
+                        let claude = home.as_deref().and_then(read_claude);
+                        let codex = home.as_deref().and_then(read_codex);
+
+                        if let Ok(mut st) = state_bg.lock() {
+                            if let Some(q) = agy {
+                                st.antigravity = q;
+                            }
+                            if let Some(g) = grok {
+                                st.extra.grok_remaining_pct = g;
+                            }
+                            if let Some((c5, cw, cf)) = claude {
+                                st.extra.claude_5h_pct = c5;
+                                st.extra.claude_weekly_pct = cw;
+                                st.extra.claude_fable_5h_pct = cf;
+                            }
+                            if let Some((p, s)) = codex {
+                                st.extra.codex_5h_pct = p;
+                                st.extra.codex_weekly_pct = s;
+                            }
+                        }
+                    }
+
+                    // Sleep in small steps so stop responds quickly.
+                    for _ in 0..180 {
+                        if stop_bg.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        thread::sleep(Duration::from_secs(1));
+                    }
+                }
+            })
+            .ok();
+
+        Self {
+            state,
+            paused,
+            stop,
+            handle,
+        }
+    }
+
+    pub fn current(&self) -> AiQuotaSnapshot {
+        self.state.lock().map(|g| *g).unwrap_or_default()
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+}
+
+impl Drop for AiQuotaProbe {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+fn user_home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
+fn find_cli(name: &str, home: Option<&Path>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let exe_name = format!("{name}.exe");
+    #[cfg(not(windows))]
+    let exe_name = name.to_string();
+
+    if let Some(h) = home {
+        let local = h.join(".local").join("bin").join(&exe_name);
+        if local.is_file() {
+            return Some(local);
+        }
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join(&exe_name);
+            if cand.is_file() {
+                return Some(cand);
+            }
+            #[cfg(windows)]
+            {
+                let cmd = dir.join(format!("{name}.cmd"));
+                if cmd.is_file() {
+                    return Some(cmd);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn run_cli_json(bin: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new(bin)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8(out.stdout).ok()
+}
+
+fn run_agy(bin: &Path) -> Option<AntigravityQuota> {
+    let out = run_cli_json(bin, &["usage", "--json"])?;
+    AntigravityQuota::try_parse_json(&out)
+}
+
+fn run_grok(bin: &Path) -> Option<f64> {
+    let out = run_cli_json(bin, &["usage", "--json"])?;
+    parse_grok_quota_json(&out)
+}
+
+fn read_claude(home: &Path) -> Option<(f64, f64, f64)> {
+    for rel in [".cache/trayce-monitor/claude-quota.json", ".claude/usage.json"] {
+        let path = home.join(rel);
+        if let Ok(text) = fs::read_to_string(path) {
+            if let Some(q) = parse_claude_quota_json(&text) {
+                return Some(q);
+            }
+        }
+    }
+    None
+}
+
+fn read_codex(home: &Path) -> Option<(f64, f64)> {
+    let sessions = home.join(".codex").join("sessions");
+    if !sessions.is_dir() {
+        return None;
+    }
+    let mut latest: Option<(SystemTime, PathBuf)> = None;
+    collect_latest_jsonl(&sessions, &mut latest);
+    let (_, path) = latest?;
+    let mut f = File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let start = len.saturating_sub(65_536);
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut tail = String::new();
+    f.read_to_string(&mut tail).ok()?;
+    for line in tail.lines().rev() {
+        if let Some(q) = parse_codex_session_line(line) {
+            return Some(q);
+        }
+    }
+    None
+}
+
+fn collect_latest_jsonl(dir: &Path, latest: &mut Option<(SystemTime, PathBuf)>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_latest_jsonl(&p, latest);
+        } else if p.extension().and_then(|s| s.to_str()) == Some("jsonl") {
+            if let Ok(mtime) = entry.metadata().and_then(|m| m.modified()) {
+                if latest.as_ref().map(|(t, _)| mtime > *t).unwrap_or(true) {
+                    *latest = Some((mtime, p));
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
