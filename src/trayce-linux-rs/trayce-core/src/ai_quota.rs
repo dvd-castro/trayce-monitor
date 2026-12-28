@@ -229,6 +229,7 @@ pub struct AiQuotaProbe {
     state: Arc<Mutex<AiQuotaSnapshot>>,
     paused: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
+    initial_done: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -245,6 +246,7 @@ impl AiQuotaProbe {
         let state = Arc::new(Mutex::new(AiQuotaSnapshot::default()));
         let paused = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
+        let initial_done = Arc::new(AtomicBool::new(false));
 
         let home = user_home();
         let agy_path = find_cli("agy", home.as_deref());
@@ -253,6 +255,7 @@ impl AiQuotaProbe {
         let state_bg = Arc::clone(&state);
         let paused_bg = Arc::clone(&paused);
         let stop_bg = Arc::clone(&stop);
+        let done_bg = Arc::clone(&initial_done);
 
         let handle = thread::Builder::new()
             .name("ai-quota".to_string())
@@ -281,6 +284,7 @@ impl AiQuotaProbe {
                                 st.extra.codex_weekly_pct = s;
                             }
                         }
+                        done_bg.store(true, Ordering::Release);
                     }
 
                     // Sleep in small steps so stop responds quickly.
@@ -298,8 +302,13 @@ impl AiQuotaProbe {
             state,
             paused,
             stop,
+            initial_done,
             handle,
         }
+    }
+
+    pub fn is_loading(&self) -> bool {
+        !self.initial_done.load(Ordering::Acquire)
     }
 
     pub fn current(&self) -> AiQuotaSnapshot {

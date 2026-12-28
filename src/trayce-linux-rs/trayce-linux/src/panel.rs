@@ -112,8 +112,21 @@ pub fn run() -> i32 {
 
         if let Some(display) = gtk4::gdk::Display::default() {
             let css = gtk4::CssProvider::new();
-            css.load_from_data(
-                "levelbar.quota-bar trough { min-height: 8px; border-radius: 99px; } \
+            css.load_from_string(
+                "@keyframes trayce-shimmer { \
+                    0% { background-position: -220px 0; } \
+                    100% { background-position: 220px 0; } \
+                 } \
+                 .shimmer-pill { \
+                    border-radius: 99px; \
+                    min-height: 10px; \
+                    background-color: alpha(currentColor, 0.08); \
+                    background-image: linear-gradient(90deg, transparent 0%, alpha(currentColor, 0.14) 50%, transparent 100%); \
+                    background-size: 220px 100%; \
+                    background-repeat: no-repeat; \
+                    animation: trayce-shimmer 1.25s linear infinite; \
+                 } \
+                 levelbar.quota-bar trough { min-height: 8px; border-radius: 99px; } \
                  levelbar.quota-bar block.filled { border-radius: 99px; } \
                  levelbar.quota-good block.filled { background-color: #26a269; } \
                  levelbar.quota-warn block.filled { background-color: #e5a50a; } \
@@ -130,8 +143,24 @@ pub fn run() -> i32 {
         let ai_group = adw::PreferencesGroup::builder()
             .title("Limites de IA")
             .description("Cotas restantes via CLI · atualiza a cada 3 min.")
-            .visible(false)
+            .visible(true)
             .build();
+        let mut skeleton_rows: Vec<adw::ActionRow> = Vec::new();
+        for width in [120, 96] {
+            let skel = adw::ActionRow::builder().title("").visible(true).build();
+            let title_skel = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            title_skel.set_size_request(width, 12);
+            title_skel.set_valign(gtk4::Align::Center);
+            title_skel.add_css_class("shimmer-pill");
+            skel.add_prefix(&title_skel);
+            let bar_skel = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            bar_skel.set_size_request(110, 8);
+            bar_skel.set_valign(gtk4::Align::Center);
+            bar_skel.add_css_class("shimmer-pill");
+            skel.add_suffix(&bar_skel);
+            ai_group.add(&skel);
+            skeleton_rows.push(skel);
+        }
         let mut ai_rows: Vec<(&'static str, adw::ActionRow, gtk4::LevelBar)> = Vec::new();
         for (key, title, use_agy_icon) in [
             ("agy_g5", "Gemini · 5 horas", true),
@@ -369,6 +398,7 @@ pub fn run() -> i32 {
             let bars = bars.clone();
             let ai_group = ai_group.clone();
             let ai_rows = ai_rows.clone();
+            let skeleton_rows = skeleton_rows.clone();
             move || {
                 let snap = sampler.borrow_mut().sample_with_ai(None, Some(&ai_quota));
                 let s = settings.borrow();
@@ -467,7 +497,11 @@ pub fn run() -> i32 {
                         });
                     }
                 }
-                ai_group.set_visible(any_ai);
+                let loading = ai_quota.is_loading();
+                for skel in &skeleton_rows {
+                    skel.set_visible(loading && !any_ai);
+                }
+                ai_group.set_visible(any_ai || loading);
             }
         };
 
