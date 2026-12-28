@@ -1,3 +1,4 @@
+pub mod ai_quota;
 pub mod alert_tracker;
 pub mod autostart;
 pub mod bands;

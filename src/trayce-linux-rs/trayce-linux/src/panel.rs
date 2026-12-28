@@ -200,7 +200,17 @@ pub fn run() -> i32 {
         }
         set_group.add(&alert_row);
 
-        let metric_model = gtk4::StringList::new(&["CPU", "Memória", "GPU"]);
+        let metric_model = gtk4::StringList::new(&[
+            "CPU",
+            "Memória",
+            "GPU",
+            "Antigravity · Gemini (5h)",
+            "Antigravity · Claude e GPT (5h)",
+            "Claude · 5h",
+            "Claude · Fable (5h)",
+            "Grok",
+            "Codex · 5h",
+        ]);
         let metric_row = adw::ComboRow::builder()
             .title("O anel mostra")
             .model(&metric_model)
@@ -208,6 +218,12 @@ pub fn run() -> i32 {
                 RingMetric::Cpu => 0,
                 RingMetric::Memory => 1,
                 RingMetric::Gpu => 2,
+                RingMetric::AgyGemini5h => 3,
+                RingMetric::Agy3p5h => 4,
+                RingMetric::Claude5h => 5,
+                RingMetric::ClaudeFable5h => 6,
+                RingMetric::Grok => 7,
+                RingMetric::Codex5h => 8,
             })
             .build();
         {
@@ -219,6 +235,12 @@ pub fn run() -> i32 {
                     settings.borrow_mut().ring_metric = match r.selected() {
                         1 => RingMetric::Memory,
                         2 => RingMetric::Gpu,
+                        3 => RingMetric::AgyGemini5h,
+                        4 => RingMetric::Agy3p5h,
+                        5 => RingMetric::Claude5h,
+                        6 => RingMetric::ClaudeFable5h,
+                        7 => RingMetric::Grok,
+                        8 => RingMetric::Codex5h,
                         _ => RingMetric::Cpu,
                     };
                     save();

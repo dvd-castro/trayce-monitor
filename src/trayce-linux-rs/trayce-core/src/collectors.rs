@@ -264,6 +264,16 @@ impl LinuxSampler {
             latency_enabled,
             internet_ms,
             gateway_ms,
+            agy_gemini_5h_pct: f64::NAN,
+            agy_gemini_weekly_pct: f64::NAN,
+            agy_3p_5h_pct: f64::NAN,
+            agy_3p_weekly_pct: f64::NAN,
+            grok_remaining_pct: f64::NAN,
+            claude_5h_pct: f64::NAN,
+            claude_weekly_pct: f64::NAN,
+            claude_fable_5h_pct: f64::NAN,
+            codex_5h_pct: f64::NAN,
+            codex_weekly_pct: f64::NAN,
         }
     }
 }

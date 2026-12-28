@@ -1,6 +1,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::ai_quota::{AntigravityQuota, ExtraAiQuotas};
+
 pub const SCHEMA_VERSION: i32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +32,16 @@ pub struct SystemSnapshot {
     pub latency_enabled: bool,
     pub internet_ms: f64,
     pub gateway_ms: f64,
+    pub agy_gemini_5h_pct: f64,
+    pub agy_gemini_weekly_pct: f64,
+    pub agy_3p_5h_pct: f64,
+    pub agy_3p_weekly_pct: f64,
+    pub grok_remaining_pct: f64,
+    pub claude_5h_pct: f64,
+    pub claude_weekly_pct: f64,
+    pub claude_fable_5h_pct: f64,
+    pub codex_5h_pct: f64,
+    pub codex_weekly_pct: f64,
 }
 
 impl Default for SystemSnapshot {
@@ -56,6 +68,36 @@ impl SystemSnapshot {
             latency_enabled: false,
             internet_ms: f64::NAN,
             gateway_ms: f64::NAN,
+            agy_gemini_5h_pct: f64::NAN,
+            agy_gemini_weekly_pct: f64::NAN,
+            agy_3p_5h_pct: f64::NAN,
+            agy_3p_weekly_pct: f64::NAN,
+            grok_remaining_pct: f64::NAN,
+            claude_5h_pct: f64::NAN,
+            claude_weekly_pct: f64::NAN,
+            claude_fable_5h_pct: f64::NAN,
+            codex_5h_pct: f64::NAN,
+            codex_weekly_pct: f64::NAN,
+        }
+    }
+
+    pub fn antigravity(&self) -> AntigravityQuota {
+        AntigravityQuota {
+            gemini_5h_pct: self.agy_gemini_5h_pct,
+            gemini_weekly_pct: self.agy_gemini_weekly_pct,
+            third_party_5h_pct: self.agy_3p_5h_pct,
+            third_party_weekly_pct: self.agy_3p_weekly_pct,
+        }
+    }
+
+    pub fn extra_ai(&self) -> ExtraAiQuotas {
+        ExtraAiQuotas {
+            grok_remaining_pct: self.grok_remaining_pct,
+            claude_5h_pct: self.claude_5h_pct,
+            claude_weekly_pct: self.claude_weekly_pct,
+            claude_fable_5h_pct: self.claude_fable_5h_pct,
+            codex_5h_pct: self.codex_5h_pct,
+            codex_weekly_pct: self.codex_weekly_pct,
         }
     }
 }
@@ -112,6 +154,26 @@ pub struct SnapshotV1 {
     pub cpu_temp_c: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nvme_temp_c: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_gemini_5h_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_gemini_weekly_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_3p_5h_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_3p_weekly_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grok_remaining_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_5h_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_weekly_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_fable_5h_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_5h_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_weekly_pct: Option<f64>,
     pub disk_read_bps: Option<f64>,
     pub disk_write_bps: Option<f64>,
     pub net_rx_bps: Option<f64>,
@@ -155,6 +217,16 @@ impl SnapshotV1 {
             gpu_temp_c: finite_opt(s.gpu_temp_c),
             cpu_temp_c: finite_opt(s.cpu_temp_c),
             nvme_temp_c: finite_opt(s.nvme_temp_c),
+            agy_gemini_5h_pct: finite_opt(s.agy_gemini_5h_pct),
+            agy_gemini_weekly_pct: finite_opt(s.agy_gemini_weekly_pct),
+            agy_3p_5h_pct: finite_opt(s.agy_3p_5h_pct),
+            agy_3p_weekly_pct: finite_opt(s.agy_3p_weekly_pct),
+            grok_remaining_pct: finite_opt(s.grok_remaining_pct),
+            claude_5h_pct: finite_opt(s.claude_5h_pct),
+            claude_weekly_pct: finite_opt(s.claude_weekly_pct),
+            claude_fable_5h_pct: finite_opt(s.claude_fable_5h_pct),
+            codex_5h_pct: finite_opt(s.codex_5h_pct),
+            codex_weekly_pct: finite_opt(s.codex_weekly_pct),
             disk_read_bps: finite_opt(s.disk_read_bps),
             disk_write_bps: finite_opt(s.disk_write_bps),
             net_rx_bps: finite_opt(s.net_rx_bps),
@@ -185,6 +257,16 @@ impl SnapshotV1 {
             latency_enabled: self.latency.enabled,
             internet_ms: opt_f64(self.latency.internet_ms),
             gateway_ms: opt_f64(self.latency.gateway_ms),
+            agy_gemini_5h_pct: opt_f64(self.agy_gemini_5h_pct),
+            agy_gemini_weekly_pct: opt_f64(self.agy_gemini_weekly_pct),
+            agy_3p_5h_pct: opt_f64(self.agy_3p_5h_pct),
+            agy_3p_weekly_pct: opt_f64(self.agy_3p_weekly_pct),
+            grok_remaining_pct: opt_f64(self.grok_remaining_pct),
+            claude_5h_pct: opt_f64(self.claude_5h_pct),
+            claude_weekly_pct: opt_f64(self.claude_weekly_pct),
+            claude_fable_5h_pct: opt_f64(self.claude_fable_5h_pct),
+            codex_5h_pct: opt_f64(self.codex_5h_pct),
+            codex_weekly_pct: opt_f64(self.codex_weekly_pct),
         }
     }
 

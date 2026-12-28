@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::ai_quota::AntigravityQuota;
 use crate::bands::{Band, BandTracker, Bands};
 use crate::contract::SystemSnapshot;
 use crate::format;
@@ -9,6 +10,12 @@ pub enum RingMetric {
     Cpu,
     Memory,
     Gpu,
+    AgyGemini5h,
+    Agy3p5h,
+    Claude5h,
+    ClaudeFable5h,
+    Grok,
+    Codex5h,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +87,12 @@ pub const ID_DISCREET: i32 = 12;
 pub const ID_AUTOSTART: i32 = 13;
 pub const ID_SEP2: i32 = 14;
 pub const ID_QUIT: i32 = 15;
+pub const ID_AI_QUOTA: i32 = 16;
+pub const ID_GROK_QUOTA: i32 = 17;
+pub const ID_CLAUDE_QUOTA: i32 = 18;
+pub const ID_CODEX_QUOTA: i32 = 19;
+pub const ID_SEP_AI: i32 = 20;
+pub const ID_CLAUDE_FABLE_QUOTA: i32 = 21;
 
 pub struct TrayPresenter {
     ring: BandTracker,
@@ -103,30 +116,40 @@ impl TrayPresenter {
     }
 
     pub fn build(&mut self, s: &SystemSnapshot, mode: Mode, o: PresenterOptions) -> TrayContent {
-        let v = pick(s, o.metric);
-        let no_ring = mode != Mode::Live || v.is_nan();
+        let is_quota = is_quota_metric(o.metric);
+        let raw = pick(s, o.metric);
+        let ring_value = if is_quota && !raw.is_nan() {
+            (100.0 - raw).clamp(0.0, 100.0)
+        } else {
+            raw
+        };
+        let no_ring = mode != Mode::Live || ring_value.is_nan();
         let band = if no_ring {
             self.ring.update(f64::NAN);
             Band::NoData
         } else {
-            self.ring.update(v)
+            self.ring.update(ring_value)
         };
-        let level = if no_ring { -1 } else { Bands::ring_level(v) };
-        let name = match o.metric {
-            RingMetric::Memory => "Memória",
-            RingMetric::Gpu => "GPU",
-            RingMetric::Cpu => "CPU",
+        let level = if no_ring {
+            -1
+        } else {
+            Bands::ring_level(ring_value)
         };
+        let name = metric_name(o.metric);
         let label = match mode {
             Mode::Paused => "Pausado".to_string(),
             Mode::Collecting => "…".to_string(),
             Mode::Live => {
                 if o.discreet {
-                    word(band).to_string()
+                    if is_quota {
+                        quota_word(raw).to_string()
+                    } else {
+                        word(band).to_string()
+                    }
                 } else if any_hot(s) {
-                    format!("{} 🔥", format::percent(v))
+                    format!("{} 🔥", format::percent(raw))
                 } else {
-                    format::percent(v)
+                    format::percent(raw)
                 }
             }
         };
@@ -170,10 +193,101 @@ fn temp_text(temp_c: f64, limit_c: f64) -> String {
     }
 }
 
+pub fn is_quota_metric(m: RingMetric) -> bool {
+    !matches!(m, RingMetric::Cpu | RingMetric::Memory | RingMetric::Gpu)
+}
+
+pub fn metric_name(m: RingMetric) -> &'static str {
+    match m {
+        RingMetric::Memory => "Memória",
+        RingMetric::Gpu => "GPU",
+        RingMetric::AgyGemini5h => "Gemini (5h)",
+        RingMetric::Agy3p5h => "AGY Claude/GPT (5h)",
+        RingMetric::Claude5h => "Claude (5h)",
+        RingMetric::ClaudeFable5h => "Claude Fable (5h)",
+        RingMetric::Grok => "Grok",
+        RingMetric::Codex5h => "Codex (5h)",
+        RingMetric::Cpu => "CPU",
+    }
+}
+
+fn quota_word(remaining_pct: f64) -> &'static str {
+    if remaining_pct.is_nan() {
+        "—"
+    } else if remaining_pct <= 5.0 {
+        "Esgotada"
+    } else if remaining_pct <= 25.0 {
+        "Baixa"
+    } else {
+        "Normal"
+    }
+}
+
+fn format_pair(name: &str, h5: f64, wk: f64, discreet: bool) -> String {
+    if discreet {
+        let min = if h5.is_nan() {
+            wk
+        } else if wk.is_nan() {
+            h5
+        } else {
+            h5.min(wk)
+        };
+        return format!("{name}: {}", quota_word(min));
+    }
+    let mut parts = Vec::new();
+    if !h5.is_nan() {
+        parts.push(format!("{} (5h)", format::percent(h5)));
+    }
+    if !wk.is_nan() {
+        parts.push(format!("{} (sem)", format::percent(wk)));
+    }
+    if parts.is_empty() {
+        format!("{name}: —")
+    } else {
+        format!("{name}: {}", parts.join(" · "))
+    }
+}
+
+fn format_antigravity(q: AntigravityQuota, discreet: bool) -> String {
+    if discreet {
+        return format!("Antigravity: {}", quota_word(q.min_known_pct()));
+    }
+    let mut parts = Vec::new();
+    if !q.gemini_5h_pct.is_nan() || !q.gemini_weekly_pct.is_nan() {
+        let mut g = Vec::new();
+        if !q.gemini_5h_pct.is_nan() {
+            g.push(format!("{} (5h)", format::percent(q.gemini_5h_pct)));
+        }
+        if !q.gemini_weekly_pct.is_nan() {
+            g.push(format!("{} (sem)", format::percent(q.gemini_weekly_pct)));
+        }
+        parts.push(format!("Gemini {}", g.join(" · ")));
+    }
+    if !q.third_party_5h_pct.is_nan() || !q.third_party_weekly_pct.is_nan() {
+        let tp = if q.third_party_5h_pct.is_nan() {
+            q.third_party_weekly_pct
+        } else {
+            q.third_party_5h_pct
+        };
+        parts.push(format!("3P {}", format::percent(tp)));
+    }
+    if parts.is_empty() {
+        "Antigravity: —".to_string()
+    } else {
+        format!("Antigravity: {}", parts.join(" | "))
+    }
+}
+
 fn pick(s: &SystemSnapshot, m: RingMetric) -> f64 {
     match m {
         RingMetric::Memory => s.mem_percent,
         RingMetric::Gpu => s.gpu,
+        RingMetric::AgyGemini5h => s.agy_gemini_5h_pct,
+        RingMetric::Agy3p5h => s.agy_3p_5h_pct,
+        RingMetric::Claude5h => s.claude_5h_pct,
+        RingMetric::ClaudeFable5h => s.claude_fable_5h_pct,
+        RingMetric::Grok => s.grok_remaining_pct,
+        RingMetric::Codex5h => s.codex_5h_pct,
         RingMetric::Cpu => s.cpu,
     }
 }
@@ -411,6 +525,86 @@ fn build_menu(
             id: ID_LAT,
             kind: MenuKind::Info,
             label: lat_label,
+            action_key: None,
+            checked: false,
+        });
+    }
+    let agy = s.antigravity();
+    let ex = s.extra_ai();
+    if agy.has_any() || ex.has_claude() || ex.has_claude_fable() || ex.has_codex() || ex.has_grok() {
+        m.push(MenuEntry {
+            id: ID_SEP_AI,
+            kind: MenuKind::Separator,
+            label: String::new(),
+            action_key: None,
+            checked: false,
+        });
+    }
+    if agy.has_any() {
+        m.push(MenuEntry {
+            id: ID_AI_QUOTA,
+            kind: MenuKind::Info,
+            label: if live {
+                format_antigravity(agy, d)
+            } else {
+                "Antigravity: —".to_string()
+            },
+            action_key: None,
+            checked: false,
+        });
+    }
+    if ex.has_claude() {
+        m.push(MenuEntry {
+            id: ID_CLAUDE_QUOTA,
+            kind: MenuKind::Info,
+            label: if live {
+                format_pair("Claude", ex.claude_5h_pct, ex.claude_weekly_pct, d)
+            } else {
+                "Claude: —".to_string()
+            },
+            action_key: None,
+            checked: false,
+        });
+    }
+    if ex.has_claude_fable() {
+        m.push(MenuEntry {
+            id: ID_CLAUDE_FABLE_QUOTA,
+            kind: MenuKind::Info,
+            label: if !live {
+                "Claude Fable: —".to_string()
+            } else if d {
+                format!("Claude Fable: {}", quota_word(ex.claude_fable_5h_pct))
+            } else {
+                format!("Claude Fable: {} (5h)", format::percent(ex.claude_fable_5h_pct))
+            },
+            action_key: None,
+            checked: false,
+        });
+    }
+    if ex.has_codex() {
+        m.push(MenuEntry {
+            id: ID_CODEX_QUOTA,
+            kind: MenuKind::Info,
+            label: if live {
+                format_pair("Codex", ex.codex_5h_pct, ex.codex_weekly_pct, d)
+            } else {
+                "Codex: —".to_string()
+            },
+            action_key: None,
+            checked: false,
+        });
+    }
+    if ex.has_grok() {
+        m.push(MenuEntry {
+            id: ID_GROK_QUOTA,
+            kind: MenuKind::Info,
+            label: if !live {
+                "Grok: —".to_string()
+            } else if d {
+                format!("Grok: {}", quota_word(ex.grok_remaining_pct))
+            } else {
+                format!("Grok: {} restante", format::percent(ex.grok_remaining_pct))
+            },
             action_key: None,
             checked: false,
         });
